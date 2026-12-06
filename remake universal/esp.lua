@@ -203,51 +203,61 @@ getgenv().Syrniki = {
 local Syrniki = getgenv().Syrniki
 local Table = Syrniki.Table
 
--- Загрузка шрифта Smallest Pixel
 do
-    local function RegisterFont(name, assetId, url)
-        local fontResult = nil
-        pcall(function()
-            if isfile and writefile and readfile and getcustomasset then
-                if isfile(assetId) and #readfile(assetId) < 500 then
-                    if delfile then delfile(assetId) end
-                end
-                if not isfile(assetId) and HTTP_REQUEST then
-                    local res = HTTP_REQUEST({ Url = url, Method = "GET" })
-                    if res and res.Body and #res.Body > 500 then
-                        writefile(assetId, res.Body)
+    local loadedFont = nil
+    pcall(function()
+        local ttfName = "smallest_pixel-7.ttf"
+        local fontJson = "SmallestPixel.font"
+
+        if isfile and writefile and readfile and getcustomasset then
+            local fileData = isfile(ttfName) and readfile(ttfName) or nil
+            if not fileData or #fileData < 5000 then
+                if delfile and isfile(ttfName) then delfile(ttfName) end
+                local res
+                if HTTP_REQUEST then
+                    res = HTTP_REQUEST({
+                        Url = "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf",
+                        Method = "GET"
+                    })
+                    if res and res.Body and #res.Body > 5000 then
+                        writefile(ttfName, res.Body)
+                    end
+                elseif game.HttpGet then
+                    local body = game:HttpGet("https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
+                    if body and #body > 5000 then
+                        writefile(ttfName, body)
                     end
                 end
-                if isfile(assetId) then
-                    local jsonName = name .. ".font"
-                    local info = {
-                        name = name,
-                        faces = {
-                            {
-                                name = "Regular",
-                                weight = 400,
-                                style = "normal",
-                                assetId = getcustomasset(assetId)
-                            }
+            end
+
+            if isfile(ttfName) and #readfile(ttfName) > 5000 then
+                if isfile(fontJson) and delfile then
+                    delfile(fontJson)
+                end
+                local info = {
+                    name = "SmallestPixel",
+                    faces = {
+                        {
+                            name = "Regular",
+                            weight = 400,
+                            style = "normal",
+                            assetId = getcustomasset(ttfName)
                         }
                     }
-                    writefile(jsonName, HttpService:JSONEncode(info))
-                    fontResult = Font.new(getcustomasset(jsonName), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-                end
+                }
+                writefile(fontJson, HttpService:JSONEncode(info))
+                loadedFont = Font.new(getcustomasset(fontJson), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
             end
-        end)
-        return fontResult
-    end
+        end
+    end)
 
-    Syrniki.SmallestPixel = RegisterFont("SmallestPixel", "smallest_pixel-7.ttf", "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
-
-    if not Syrniki.SmallestPixel then
+    if not loadedFont then
         pcall(function()
-            Syrniki.SmallestPixel = Font.fromId(12187377099, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+            loadedFont = Font.fromId(12187377099, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
         end)
     end
 
-    Syrniki.SmallestPixel = Syrniki.SmallestPixel or Font.fromEnum(Enum.Font.Code)
+    Syrniki.SmallestPixel = loadedFont or Font.fromEnum(Enum.Font.Code)
 end
 
 function Syrniki:CreateObjects(className, props)
@@ -258,9 +268,7 @@ function Syrniki:CreateObjects(className, props)
     return inst
 end
 
--- Создание пиксельного TextLabel без субпиксельных сдвигов
 local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
-    local isCenter = (xAlign == nil or xAlign == Enum.TextXAlignment.Center)
     local lbl = Syrniki:CreateObjects("TextLabel", {
         Parent = parent,
         FontFace = font,
@@ -273,11 +281,15 @@ local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
         Visible = false,
         BackgroundTransparency = 1,
         ZIndex = 5,
-        -- Растягиваем на 100% ширины бокса для центрирования без дробных пикселей:
-        Size = isCenter and Dim2(1, 0, 0, size) or Dim2(0, 0, 0, size),
-        AutomaticSize = isCenter and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
-        TextStrokeTransparency = 0,
-        TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+        AutomaticSize = Enum.AutomaticSize.XY,
+        Size = Dim2(0, 0, 0, 0),
+        TextStrokeTransparency = 1,
+    })
+    Syrniki:CreateObjects("UIStroke", {
+        Parent = lbl,
+        Color = Color3.fromRGB(0, 0, 0),
+        LineJoinMode = Enum.LineJoinMode.Miter,
+        Thickness = 1,
     })
     return lbl
 end
@@ -307,7 +319,6 @@ function Syrniki:InitEsp(Data)
         BorderSizePixel = 0,
     })
 
-    -- Верхний контейнер (Имя)
     Objects["TopHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -320,11 +331,11 @@ function Syrniki:InitEsp(Data)
     self:CreateObjects("UIListLayout", {
         Parent = Objects["TopHolder"],
         VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
         Padding = Dim(0, 1),
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
-    -- Нижний контейнер (Дистанция, Оружие)
     Objects["BottomHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -335,11 +346,11 @@ function Syrniki:InitEsp(Data)
     })
     self:CreateObjects("UIListLayout", {
         Parent = Objects["BottomHolder"],
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
         Padding = Dim(0, 1),
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
-    -- Правый контейнер (Флаги)
     Objects["RightHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.XY,
@@ -355,7 +366,6 @@ function Syrniki:InitEsp(Data)
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
-    -- Box Glow
     Objects["BoxGlow"] = self:CreateObjects("ImageLabel", {
         Parent = Objects["TargetHolder"],
         Image = "rbxassetid://110204605000367",
@@ -375,7 +385,6 @@ function Syrniki:InitEsp(Data)
         Transparency = NumSeq({NumKey(0, 0), NumKey(1, 0)}),
     })
 
-    -- Box Fill
     Objects["BoxFill"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -392,7 +401,6 @@ function Syrniki:InitEsp(Data)
         Transparency = NumSeq({NumKey(0, 1), NumKey(1, 1)}),
     })
 
-    -- Box Outline (Черная обводка толщиной 3)
     Objects["BoxOutlineHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -407,7 +415,6 @@ function Syrniki:InitEsp(Data)
         LineJoinMode = Enum.LineJoinMode.Miter,
     })
 
-    -- Box Inline (Цветная линия)
     Objects["BoxInlineHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -428,7 +435,6 @@ function Syrniki:InitEsp(Data)
         Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
     })
 
-    -- HEALTH BAR (Идеально подогнан под высоту рамки H + 2)
     Objects["HealthBarOutline"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         ZIndex = 5,
@@ -464,7 +470,7 @@ function Syrniki:InitEsp(Data)
     Objects["HealthBarText"] = self:CreateObjects("TextLabel", {
         Parent = Objects["HealthBarOutline"],
         FontFace = Syrniki.SmallestPixel,
-        TextSize = 10,
+        TextSize = 9,
         ZIndex = 10,
         TextColor3 = Color3.fromRGB(255, 255, 255),
         Text = "",
@@ -475,16 +481,20 @@ function Syrniki:InitEsp(Data)
         AutomaticSize = Enum.AutomaticSize.XY,
         AnchorPoint = NewVector2(0.5, 0.5),
         Position = Dim2(0.5, 0, 1, 0),
-        TextStrokeTransparency = 0,
-        TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+        TextStrokeTransparency = 1,
+    })
+    self:CreateObjects("UIStroke", {
+        Parent = Objects["HealthBarText"],
+        Color = Color3.fromRGB(0, 0, 0),
+        LineJoinMode = Enum.LineJoinMode.Miter,
+        Thickness = 1,
     })
 
-    -- ТЕКСТЫ (Нативный размер 10px для четких пикселей)
-    Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 10, 2, "", Table.Texts.Name.Color)
-    Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 1, "", Table.Texts.Distance.Color)
-    Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 2, "none", Table.Texts.Weapon.Color)
+    Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 9, 2, "", Table.Texts.Name.Color)
+    Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 9, 1, "", Table.Texts.Distance.Color)
+    Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 9, 2, "none", Table.Texts.Weapon.Color)
 
-    Objects["StateFlag"] = CreatePixelLabel(Objects["RightHolder"], Syrniki.SmallestPixel, 10, 1, "Standing", Table.Texts.State.Color, Enum.TextXAlignment.Left)
+    Objects["StateFlag"] = CreatePixelLabel(Objects["RightHolder"], Syrniki.SmallestPixel, 9, 1, "Standing", Table.Texts.State.Color, Enum.TextXAlignment.Left)
 
     Objects["WeaponIcon"] = self:CreateObjects("Frame", {
         Parent = Objects["BottomHolder"],
@@ -654,11 +664,14 @@ function Syrniki:Update(Target, Data)
         return self:HideTarget(Data)
     end
 
-    -- Округляем до целых пикселей, исключая смещение на 0.5px
     W = Floor(W + 0.5)
     H = Floor(H + 0.5)
     X = Floor(X + 0.5)
     Y = Floor(Y + 0.5)
+
+    if (W % 2) ~= 0 then
+        W = W + 1
+    end
 
     SetProp(Objects.TargetHolder, "Visible", true)
 
@@ -672,7 +685,6 @@ function Syrniki:Update(Target, Data)
         Objects.HealthBarOutline.Size = DimOffset(2, H + 2)
     end
 
-    -- BOXES
     if BoxesCfg.Enabled then
         local glow = BoxesCfg["Box Glow"]
         SetProp(Objects.BoxGlow, "ImageTransparency", glow.Enabled and 0 or 1)
@@ -710,7 +722,6 @@ function Syrniki:Update(Target, Data)
         SetProp(Objects.BoxFill, "Visible", false)
     end
 
-    -- NAME
     SetProp(Objects.TargetName, "Visible", TextsCfg.Name.Enabled)
     if TextsCfg.Name.Enabled then
         local name = Data.IsBot and "Bot" or (Target.DisplayName or Target.Name)
@@ -718,7 +729,6 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "NameColor", TextsCfg.Name.Color) then Objects.TargetName.TextColor3 = TextsCfg.Name.Color end
     end
 
-    -- DISTANCE
     SetProp(Objects.Distance, "Visible", TextsCfg.Distance.Enabled)
     if TextsCfg.Distance.Enabled then
         local d = Floor(Distance)
@@ -726,7 +736,6 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "DistColor", TextsCfg.Distance.Color) then Objects.Distance.TextColor3 = TextsCfg.Distance.Color end
     end
 
-    -- HEALTH BAR
     local HealthCfg = Table.Bars["Health Bar"]
     SetProp(Objects.HealthBarOutline, "Visible", HealthCfg.Enabled)
     if HealthCfg.Enabled then
@@ -753,7 +762,6 @@ function Syrniki:Update(Target, Data)
         end
     end
 
-    -- STATE
     SetProp(Objects.StateFlag, "Visible", TextsCfg.State.Enabled)
     if TextsCfg.State.Enabled then
         local st = Humanoid:GetState()
@@ -767,7 +775,6 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "StateColor", TextsCfg.State.Color) then Objects.StateFlag.TextColor3 = TextsCfg.State.Color end
     end
 
-    -- WEAPON & WEAPON ICON
     if Data.WeaponDirty then
         local tool = Character:FindFirstChildOfClass("Tool")
         Data.CurrentWeapon = tool and tool.Name or "none"
