@@ -203,6 +203,7 @@ getgenv().Syrniki = {
 local Syrniki = getgenv().Syrniki
 local Table = Syrniki.Table
 
+-- Загрузка шрифта Smallest Pixel
 do
     local function RegisterFont(name, assetId, url)
         local fontResult = nil
@@ -257,6 +258,7 @@ function Syrniki:CreateObjects(className, props)
     return inst
 end
 
+-- Создание пиксельного TextLabel без субпиксельных сдвигов
 local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
     local isCenter = (xAlign == nil or xAlign == Enum.TextXAlignment.Center)
     local lbl = Syrniki:CreateObjects("TextLabel", {
@@ -271,6 +273,7 @@ local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
         Visible = false,
         BackgroundTransparency = 1,
         ZIndex = 5,
+        -- Растягиваем на 100% ширины бокса для центрирования без дробных пикселей:
         Size = isCenter and Dim2(1, 0, 0, size) or Dim2(0, 0, 0, size),
         AutomaticSize = isCenter and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
         TextStrokeTransparency = 0,
@@ -304,6 +307,7 @@ function Syrniki:InitEsp(Data)
         BorderSizePixel = 0,
     })
 
+    -- Верхний контейнер (Имя)
     Objects["TopHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -320,6 +324,7 @@ function Syrniki:InitEsp(Data)
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
+    -- Нижний контейнер (Дистанция, Оружие)
     Objects["BottomHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -334,6 +339,7 @@ function Syrniki:InitEsp(Data)
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
+    -- Правый контейнер (Флаги)
     Objects["RightHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.XY,
@@ -349,6 +355,7 @@ function Syrniki:InitEsp(Data)
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
+    -- Box Glow
     Objects["BoxGlow"] = self:CreateObjects("ImageLabel", {
         Parent = Objects["TargetHolder"],
         Image = "rbxassetid://110204605000367",
@@ -368,6 +375,7 @@ function Syrniki:InitEsp(Data)
         Transparency = NumSeq({NumKey(0, 0), NumKey(1, 0)}),
     })
 
+    -- Box Fill
     Objects["BoxFill"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -384,6 +392,7 @@ function Syrniki:InitEsp(Data)
         Transparency = NumSeq({NumKey(0, 1), NumKey(1, 1)}),
     })
 
+    -- Box Outline (Черная обводка толщиной 3)
     Objects["BoxOutlineHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -398,6 +407,7 @@ function Syrniki:InitEsp(Data)
         LineJoinMode = Enum.LineJoinMode.Miter,
     })
 
+    -- Box Inline (Цветная линия)
     Objects["BoxInlineHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         Visible = false,
@@ -418,6 +428,7 @@ function Syrniki:InitEsp(Data)
         Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
     })
 
+    -- HEALTH BAR (Идеально подогнан под высоту рамки H + 2)
     Objects["HealthBarOutline"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
         ZIndex = 5,
@@ -468,6 +479,7 @@ function Syrniki:InitEsp(Data)
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
     })
 
+    -- ТЕКСТЫ (Нативный размер 10px для четких пикселей)
     Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 10, 2, "", Table.Texts.Name.Color)
     Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 1, "", Table.Texts.Distance.Color)
     Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 2, "none", Table.Texts.Weapon.Color)
@@ -642,6 +654,7 @@ function Syrniki:Update(Target, Data)
         return self:HideTarget(Data)
     end
 
+    -- Округляем до целых пикселей, исключая смещение на 0.5px
     W = Floor(W + 0.5)
     H = Floor(H + 0.5)
     X = Floor(X + 0.5)
@@ -659,6 +672,7 @@ function Syrniki:Update(Target, Data)
         Objects.HealthBarOutline.Size = DimOffset(2, H + 2)
     end
 
+    -- BOXES
     if BoxesCfg.Enabled then
         local glow = BoxesCfg["Box Glow"]
         SetProp(Objects.BoxGlow, "ImageTransparency", glow.Enabled and 0 or 1)
@@ -696,6 +710,7 @@ function Syrniki:Update(Target, Data)
         SetProp(Objects.BoxFill, "Visible", false)
     end
 
+    -- NAME
     SetProp(Objects.TargetName, "Visible", TextsCfg.Name.Enabled)
     if TextsCfg.Name.Enabled then
         local name = Data.IsBot and "Bot" or (Target.DisplayName or Target.Name)
@@ -703,6 +718,7 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "NameColor", TextsCfg.Name.Color) then Objects.TargetName.TextColor3 = TextsCfg.Name.Color end
     end
 
+    -- DISTANCE
     SetProp(Objects.Distance, "Visible", TextsCfg.Distance.Enabled)
     if TextsCfg.Distance.Enabled then
         local d = Floor(Distance)
@@ -710,6 +726,7 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "DistColor", TextsCfg.Distance.Color) then Objects.Distance.TextColor3 = TextsCfg.Distance.Color end
     end
 
+    -- HEALTH BAR
     local HealthCfg = Table.Bars["Health Bar"]
     SetProp(Objects.HealthBarOutline, "Visible", HealthCfg.Enabled)
     if HealthCfg.Enabled then
@@ -736,6 +753,7 @@ function Syrniki:Update(Target, Data)
         end
     end
 
+    -- STATE
     SetProp(Objects.StateFlag, "Visible", TextsCfg.State.Enabled)
     if TextsCfg.State.Enabled then
         local st = Humanoid:GetState()
@@ -749,6 +767,7 @@ function Syrniki:Update(Target, Data)
         if Changed(Data, "StateColor", TextsCfg.State.Color) then Objects.StateFlag.TextColor3 = TextsCfg.State.Color end
     end
 
+    -- WEAPON & WEAPON ICON
     if Data.WeaponDirty then
         local tool = Character:FindFirstChildOfClass("Tool")
         Data.CurrentWeapon = tool and tool.Name or "none"
