@@ -2,6 +2,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
@@ -45,13 +46,20 @@ Esp.Table = {
     Bars = {
         ["Health Bar"] = {
             Enabled = true,
-            Color = Color3.fromRGB(255, 255, 255)
+            Color = Color3.fromRGB(0, 255, 120),
+            ShowNumber = false,
+            DynamicColor = true
+        },
+        ["Armor Bar"] = {
+            Enabled = false,
+            Color = Color3.fromRGB(0, 160, 255)
         }
     },
     Texts = {
         Name = {
             Enabled = true,
-            Color = Color3.fromRGB(255, 255, 255)
+            Color = Color3.fromRGB(255, 255, 255),
+            UseDisplayName = true
         },
         Distance = {
             Enabled = true,
@@ -63,12 +71,54 @@ Esp.Table = {
         },
         WeaponIcon = {
             Enabled = false,
-            Size = 26
+            Size = 24,
+            Color = Color3.fromRGB(255, 255, 255)
         },
         State = {
             Enabled = false,
             Color = Color3.fromRGB(255, 255, 255)
+        },
+        Flags = {
+            Enabled = true,
+            Color = Color3.fromRGB(255, 255, 255)
         }
+    },
+    Tracers = {
+        Enabled = false,
+        Color = Color3.fromRGB(255, 255, 255),
+        Origin = "Bottom",
+        Thickness = 1
+    },
+    Skeleton = {
+        Enabled = false,
+        Color = Color3.fromRGB(255, 255, 255),
+        Thickness = 1
+    },
+    HeadDot = {
+        Enabled = false,
+        Color = Color3.fromRGB(255, 255, 255),
+        Radius = 4,
+        Filled = true
+    },
+    LookDirection = {
+        Enabled = false,
+        Color = Color3.fromRGB(255, 255, 255),
+        Length = 5,
+        Thickness = 1
+    },
+    Offscreen = {
+        Enabled = false,
+        Color = Color3.fromRGB(255, 255, 255),
+        Radius = 250,
+        Size = 14
+    },
+    Chams = {
+        Enabled = false,
+        FillColor = Color3.fromRGB(255, 0, 0),
+        OutlineColor = Color3.fromRGB(255, 255, 255),
+        FillTransparency = 0.5,
+        OutlineTransparency = 0,
+        VisibleOnly = false
     }
 }
 
@@ -87,7 +137,7 @@ if writefile and readfile and isfile and getcustomasset then
     end
 
     if not isfile(fontJson) then
-        local config = HttpService:JSONEncode({
+        local cfg = HttpService:JSONEncode({
             name = "SmallestPixel",
             faces = {
                 {
@@ -98,7 +148,7 @@ if writefile and readfile and isfile and getcustomasset then
                 }
             }
         })
-        writefile(fontJson, config)
+        writefile(fontJson, cfg)
     end
 
     local s, loaded = pcall(function()
@@ -140,6 +190,42 @@ local Cache = {}
 local Connections = {}
 local lastFrameTime = 0
 
+local R15_JOINTS = {
+    {"Head", "UpperTorso"},
+    {"UpperTorso", "LowerTorso"},
+    {"UpperTorso", "LeftUpperArm"},
+    {"LeftUpperArm", "LeftLowerArm"},
+    {"LeftLowerArm", "LeftHand"},
+    {"UpperTorso", "RightUpperArm"},
+    {"RightUpperArm", "RightLowerArm"},
+    {"RightLowerArm", "RightHand"},
+    {"LowerTorso", "LeftUpperLeg"},
+    {"LeftUpperLeg", "LeftLowerLeg"},
+    {"LeftLowerLeg", "LeftFoot"},
+    {"LowerTorso", "RightUpperLeg"},
+    {"RightUpperLeg", "RightLowerLeg"},
+    {"RightLowerLeg", "RightFoot"}
+}
+
+local R6_JOINTS = {
+    {"Head", "Torso"},
+    {"Torso", "Left Arm"},
+    {"Torso", "Right Arm"},
+    {"Torso", "Left Leg"},
+    {"Torso", "Right Leg"}
+}
+
+local WEAPON_ICONS = {
+    ["rifle"] = "rbxassetid://11634562085",
+    ["pistol"] = "rbxassetid://11634562547",
+    ["shotgun"] = "rbxassetid://11634563001",
+    ["sniper"] = "rbxassetid://11634563456",
+    ["smg"] = "rbxassetid://11634563892",
+    ["knife"] = "rbxassetid://11634564291",
+    ["sword"] = "rbxassetid://11634564291",
+    ["grenade"] = "rbxassetid://11634564755"
+}
+
 local function applyLabelStyle(label)
     if PixelFont then
         label.FontFace = PixelFont
@@ -155,7 +241,73 @@ local function applyLabelStyle(label)
     label.TextYAlignment = Enum.TextYAlignment.Center
 end
 
-local function createEspBox(player)
+local function drawLine(frame, p1, p2, color, thickness)
+    local diff = p2 - p1
+    local len = diff.Magnitude
+    local angle = math.atan2(diff.Y, diff.X)
+
+    frame.Position = UDim2.new(0, math.floor(p1.X), 0, math.floor(p1.Y))
+    frame.Size = UDim2.new(0, math.floor(len), 0, thickness)
+    frame.Rotation = math.deg(angle)
+    frame.BackgroundColor3 = color
+    frame.Visible = true
+end
+
+local function getBoundingCorners(char, includeAcc)
+    local minX, minY, minZ = math.huge, math.huge, math.huge
+    local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+    local found = false
+
+    for _, part in ipairs(char:GetChildren()) do
+        if part:IsA("BasePart") then
+            if not includeAcc and part:IsA("Accessory") then
+                continue
+            end
+            if part.Name == "HumanoidRootPart" and not includeAcc then
+                continue
+            end
+
+            local cframe = part.CFrame
+            local size = part.Size * 0.5
+            local corners = {
+                cframe * Vector3.new(-size.X, -size.Y, -size.Z),
+                cframe * Vector3.new(-size.X, -size.Y, size.Z),
+                cframe * Vector3.new(-size.X, size.Y, -size.Z),
+                cframe * Vector3.new(-size.X, size.Y, size.Z),
+                cframe * Vector3.new(size.X, -size.Y, -size.Z),
+                cframe * Vector3.new(size.X, -size.Y, size.Z),
+                cframe * Vector3.new(size.X, size.Y, -size.Z),
+                cframe * Vector3.new(size.X, size.Y, size.Z)
+            }
+
+            for i = 1, 8 do
+                local v = corners[i]
+                if v.X < minX then minX = v.X end
+                if v.Y < minY then minY = v.Y end
+                if v.Z < minZ then minZ = v.Z end
+                if v.X > maxX then maxX = v.X end
+                if v.Y > maxY then maxY = v.Y end
+                if v.Z > maxZ then maxZ = v.Z end
+                found = true
+            end
+        end
+    end
+
+    if not found then return nil end
+
+    return {
+        Vector3.new(minX, minY, minZ),
+        Vector3.new(minX, minY, maxZ),
+        Vector3.new(minX, maxY, minZ),
+        Vector3.new(minX, maxY, maxZ),
+        Vector3.new(maxX, minY, minZ),
+        Vector3.new(maxX, minY, maxZ),
+        Vector3.new(maxX, maxY, minZ),
+        Vector3.new(maxX, maxY, maxZ)
+    }
+end
+
+local function createPlayerEsp(player)
     local holder = Instance.new("Frame")
     holder.Name = player.Name
     holder.BackgroundTransparency = 1
@@ -265,11 +417,47 @@ local function createEspBox(player)
     healthBar.Size = UDim2.new(1, 0, 1, 0)
     healthBar.Parent = healthBg
 
+    local healthText = Instance.new("TextLabel")
+    healthText.Name = "HealthText"
+    healthText.AnchorPoint = Vector2.new(1, 0.5)
+    healthText.Position = UDim2.new(0, -2, 0, 0)
+    healthText.Size = UDim2.new(0, 25, 0, 9)
+    healthText.ZIndex = 5
+    applyLabelStyle(healthText)
+    healthText.TextXAlignment = Enum.TextXAlignment.Right
+    healthText.Parent = healthBar
+
+    local armorOutline = Instance.new("Frame")
+    armorOutline.Name = "ArmorOutline"
+    armorOutline.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    armorOutline.BorderSizePixel = 0
+    armorOutline.Position = UDim2.new(0, -11, 0, -1)
+    armorOutline.Size = UDim2.new(0, 4, 1, 2)
+    armorOutline.ZIndex = 3
+    armorOutline.Visible = false
+    armorOutline.Parent = holder
+
+    local armorBg = Instance.new("Frame")
+    armorBg.Name = "ArmorBg"
+    armorBg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    armorBg.BorderSizePixel = 0
+    armorBg.Position = UDim2.new(0, 1, 0, 1)
+    armorBg.Size = UDim2.new(1, -2, 1, -2)
+    armorBg.Parent = armorOutline
+
+    local armorBar = Instance.new("Frame")
+    armorBar.Name = "ArmorBar"
+    armorBar.BorderSizePixel = 0
+    armorBar.AnchorPoint = Vector2.new(0, 1)
+    armorBar.Position = UDim2.new(0, 0, 1, 0)
+    armorBar.Size = UDim2.new(1, 0, 1, 0)
+    armorBar.Parent = armorBg
+
     local nameLabel = Instance.new("TextLabel")
     nameLabel.Name = "NameLabel"
     nameLabel.AnchorPoint = Vector2.new(0.5, 1)
     nameLabel.Position = UDim2.new(0.5, 0, 0, -3)
-    nameLabel.Size = UDim2.new(0, 200, 0, 9)
+    nameLabel.Size = UDim2.new(0, 250, 0, 9)
     nameLabel.ZIndex = 5
     applyLabelStyle(nameLabel)
     nameLabel.Parent = holder
@@ -278,7 +466,7 @@ local function createEspBox(player)
     distLabel.Name = "DistanceLabel"
     distLabel.AnchorPoint = Vector2.new(0.5, 0)
     distLabel.Position = UDim2.new(0.5, 0, 1, 3)
-    distLabel.Size = UDim2.new(0, 200, 0, 9)
+    distLabel.Size = UDim2.new(0, 250, 0, 9)
     distLabel.ZIndex = 5
     applyLabelStyle(distLabel)
     distLabel.Parent = holder
@@ -287,20 +475,112 @@ local function createEspBox(player)
     weaponLabel.Name = "WeaponLabel"
     weaponLabel.AnchorPoint = Vector2.new(0.5, 0)
     weaponLabel.Position = UDim2.new(0.5, 0, 1, 13)
-    weaponLabel.Size = UDim2.new(0, 200, 0, 9)
+    weaponLabel.Size = UDim2.new(0, 250, 0, 9)
     weaponLabel.ZIndex = 5
     applyLabelStyle(weaponLabel)
     weaponLabel.Parent = holder
 
-    local stateLabel = Instance.new("TextLabel")
-    stateLabel.Name = "StateLabel"
-    stateLabel.AnchorPoint = Vector2.new(0, 0)
-    stateLabel.Position = UDim2.new(1, 4, 0, 0)
-    stateLabel.Size = UDim2.new(0, 100, 0, 9)
-    stateLabel.ZIndex = 5
-    applyLabelStyle(stateLabel)
-    stateLabel.TextXAlignment = Enum.TextXAlignment.Left
-    stateLabel.Parent = holder
+    local weaponIcon = Instance.new("ImageLabel")
+    weaponIcon.Name = "WeaponIcon"
+    weaponIcon.AnchorPoint = Vector2.new(0.5, 0)
+    weaponIcon.Position = UDim2.new(0.5, 0, 1, 23)
+    weaponIcon.Size = UDim2.new(0, 24, 0, 12)
+    weaponIcon.BackgroundTransparency = 1
+    weaponIcon.BorderSizePixel = 0
+    weaponIcon.ScaleType = Enum.ScaleType.Fit
+    weaponIcon.ZIndex = 5
+    weaponIcon.Visible = false
+    weaponIcon.Parent = holder
+
+    local flagsContainer = Instance.new("Frame")
+    flagsContainer.Name = "Flags"
+    flagsContainer.AnchorPoint = Vector2.new(0, 0)
+    flagsContainer.Position = UDim2.new(1, 4, 0, 0)
+    flagsContainer.Size = UDim2.new(0, 80, 1, 0)
+    flagsContainer.BackgroundTransparency = 1
+    flagsContainer.BorderSizePixel = 0
+    flagsContainer.ZIndex = 5
+    flagsContainer.Parent = holder
+
+    local flagsList = Instance.new("UIListLayout")
+    flagsList.SortOrder = Enum.SortOrder.LayoutOrder
+    flagsList.FillDirection = Enum.FillDirection.Vertical
+    flagsList.Padding = UDim.new(0, 1)
+    flagsList.Parent = flagsContainer
+
+    local flagLabels = {}
+    for i = 1, 6 do
+        local fl = Instance.new("TextLabel")
+        fl.Name = "Flag_" .. tostring(i)
+        fl.Size = UDim2.new(1, 0, 0, 9)
+        fl.ZIndex = 5
+        applyLabelStyle(fl)
+        fl.TextXAlignment = Enum.TextXAlignment.Left
+        fl.Visible = false
+        fl.Parent = flagsContainer
+        flagLabels[i] = fl
+    end
+
+    local tracerLine = Instance.new("Frame")
+    tracerLine.Name = "Tracer"
+    tracerLine.AnchorPoint = Vector2.new(0, 0.5)
+    tracerLine.BorderSizePixel = 0
+    tracerLine.ZIndex = 1
+    tracerLine.Visible = false
+    tracerLine.Parent = ScreenGui
+
+    local lookLine = Instance.new("Frame")
+    lookLine.Name = "LookLine"
+    lookLine.AnchorPoint = Vector2.new(0, 0.5)
+    lookLine.BorderSizePixel = 0
+    lookLine.ZIndex = 2
+    lookLine.Visible = false
+    lookLine.Parent = ScreenGui
+
+    local headDot = Instance.new("Frame")
+    headDot.Name = "HeadDot"
+    headDot.AnchorPoint = Vector2.new(0.5, 0.5)
+    headDot.BorderSizePixel = 0
+    headDot.ZIndex = 4
+    headDot.Visible = false
+    headDot.Parent = ScreenGui
+
+    local headDotCorner = Instance.new("UICorner")
+    headDotCorner.CornerRadius = UDim.new(1, 0)
+    headDotCorner.Parent = headDot
+
+    local headDotStroke = Instance.new("UIStroke")
+    headDotStroke.Thickness = 1
+    headDotStroke.Color = Color3.fromRGB(0, 0, 0)
+    headDotStroke.Parent = headDot
+
+    local offscreenArrow = Instance.new("ImageLabel")
+    offscreenArrow.Name = "Offscreen"
+    offscreenArrow.AnchorPoint = Vector2.new(0.5, 0.5)
+    offscreenArrow.Size = UDim2.new(0, 16, 0, 16)
+    offscreenArrow.BackgroundTransparency = 1
+    offscreenArrow.BorderSizePixel = 0
+    offscreenArrow.Image = "rbxassetid://10888371946"
+    offscreenArrow.ZIndex = 6
+    offscreenArrow.Visible = false
+    offscreenArrow.Parent = ScreenGui
+
+    local skeletonLines = {}
+    for i = 1, 16 do
+        local l = Instance.new("Frame")
+        l.Name = "Skel_" .. tostring(i)
+        l.AnchorPoint = Vector2.new(0, 0.5)
+        l.BorderSizePixel = 0
+        l.ZIndex = 2
+        l.Visible = false
+        l.Parent = ScreenGui
+        skeletonLines[i] = l
+    end
+
+    local chamHighlight = Instance.new("Highlight")
+    chamHighlight.Name = "Cham"
+    chamHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    chamHighlight.Enabled = false
 
     Cache[player] = {
         Holder = holder,
@@ -315,18 +595,78 @@ local function createEspBox(player)
         HealthOutline = healthOutline,
         HealthBg = healthBg,
         HealthBar = healthBar,
+        HealthText = healthText,
+        ArmorOutline = armorOutline,
+        ArmorBg = armorBg,
+        ArmorBar = armorBar,
         NameLabel = nameLabel,
         DistanceLabel = distLabel,
         WeaponLabel = weaponLabel,
-        StateLabel = stateLabel
+        WeaponIcon = weaponIcon,
+        FlagsContainer = flagsContainer,
+        FlagLabels = flagLabels,
+        TracerLine = tracerLine,
+        LookLine = lookLine,
+        HeadDot = headDot,
+        OffscreenArrow = offscreenArrow,
+        SkeletonLines = skeletonLines,
+        ChamHighlight = chamHighlight
     }
 end
 
 local function destroyPlayerEsp(player)
-    if Cache[player] then
-        Cache[player].Holder:Destroy()
+    local obj = Cache[player]
+    if obj then
+        obj.Holder:Destroy()
+        obj.TracerLine:Destroy()
+        obj.LookLine:Destroy()
+        obj.HeadDot:Destroy()
+        obj.OffscreenArrow:Destroy()
+        obj.ChamHighlight:Destroy()
+        for _, l in ipairs(obj.SkeletonLines) do
+            l:Destroy()
+        end
         Cache[player] = nil
     end
+end
+
+local function hidePlayerEsp(obj)
+    obj.Holder.Visible = false
+    obj.TracerLine.Visible = false
+    obj.LookLine.Visible = false
+    obj.HeadDot.Visible = false
+    obj.OffscreenArrow.Visible = false
+    obj.ChamHighlight.Enabled = false
+    for _, l in ipairs(obj.SkeletonLines) do
+        l.Visible = false
+    end
+end
+
+local function getHealthColor(ratio)
+    if ratio > 0.5 then
+        return Color3.fromRGB(255, 255, 255):Lerp(Color3.fromRGB(0, 255, 120), ratio)
+    else
+        return Color3.fromRGB(255, 50, 50):Lerp(Color3.fromRGB(255, 200, 0), ratio * 2)
+    end
+end
+
+local function getWeaponInfo(char)
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then
+        return "None", nil
+    end
+    local name = tool.Name
+    local lower = string.lower(name)
+    local iconId = nil
+
+    for key, id in pairs(WEAPON_ICONS) do
+        if string.find(lower, key) then
+            iconId = id
+            break
+        end
+    end
+
+    return name, iconId
 end
 
 local function updateEsp()
@@ -340,76 +680,142 @@ local function updateEsp()
 
     if not Esp.Table.Enabled then
         for _, obj in pairs(Cache) do
-            obj.Holder.Visible = false
+            hidePlayerEsp(obj)
         end
         return
     end
+
+    local screenSize = Camera.ViewportSize
+    local screenCenter = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.5)
 
     for _, player in ipairs(Players:GetPlayers()) do
         if player == LocalPlayer then continue end
 
         local obj = Cache[player]
         if not obj then
-            createEspBox(player)
+            createPlayerEsp(player)
             obj = Cache[player]
         end
 
         local char = player.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
+        local head = char and char:FindFirstChild("Head")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        if not (char and root and hum and hum.Health > 0) then
-            obj.Holder.Visible = false
+        if not (char and root and head and hum and hum.Health > 0) then
+            hidePlayerEsp(obj)
             continue
         end
 
         if Esp.Table.TeamCheck and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then
-            obj.Holder.Visible = false
+            hidePlayerEsp(obj)
             continue
         end
 
         if not Esp.Table.Bots.Enabled and string.find(string.lower(player.Name), string.lower(Esp.Table.Bots.Name)) then
-            obj.Holder.Visible = false
+            hidePlayerEsp(obj)
             continue
         end
 
         local dist = (root.Position - Camera.CFrame.Position).Magnitude
         if dist > Esp.Table.MaxDistance then
-            obj.Holder.Visible = false
+            hidePlayerEsp(obj)
             continue
         end
 
-        local cf = root.CFrame
-        local topOff = 1.8 + Esp.Table.Boxes["Bounding Box"].BoxY
-        local botOff = -3
-        local topWorld = (cf * CFrame.new(0, topOff, 0)).Position
-        local botWorld = (cf * CFrame.new(0, botOff, 0)).Position
+        local rootVp, rootOn = Camera:WorldToViewportPoint(root.Position)
+        local isBehind = rootVp.Z <= 0
 
-        local topVp, topOn = Camera:WorldToViewportPoint(topWorld)
-        local botVp, botOn = Camera:WorldToViewportPoint(botWorld)
+        if isBehind or not rootOn then
+            if Esp.Table.Offscreen.Enabled then
+                local camCf = Camera.CFrame
+                local relVec = camCf:PointToObjectSpace(root.Position)
+                local flatAngle = math.atan2(-relVec.Z, relVec.X) - math.pi * 0.5
+                local radius = Esp.Table.Offscreen.Radius
+                local arrowSize = Esp.Table.Offscreen.Size
 
-        if not (topOn or botOn) or topVp.Z <= 0 then
+                local posX = screenCenter.X + math.cos(flatAngle) * radius
+                local posY = screenCenter.Y + math.sin(flatAngle) * radius
+
+                posX = math.clamp(posX, arrowSize, screenSize.X - arrowSize)
+                posY = math.clamp(posY, arrowSize, screenSize.Y - arrowSize)
+
+                obj.OffscreenArrow.Position = UDim2.new(0, math.floor(posX), 0, math.floor(posY))
+                obj.OffscreenArrow.Size = UDim2.new(0, arrowSize, 0, arrowSize)
+                obj.OffscreenArrow.Rotation = math.deg(flatAngle) + 90
+                obj.OffscreenArrow.ImageColor3 = Esp.Table.Offscreen.Color
+                obj.OffscreenArrow.Visible = true
+            else
+                obj.OffscreenArrow.Visible = false
+            end
+
             obj.Holder.Visible = false
+            obj.TracerLine.Visible = false
+            obj.LookLine.Visible = false
+            obj.HeadDot.Visible = false
+            for _, l in ipairs(obj.SkeletonLines) do
+                l.Visible = false
+            end
             continue
+        else
+            obj.OffscreenArrow.Visible = false
         end
 
-        local H = math.abs(botVp.Y - topVp.Y)
-        local W = H * 0.6 + Esp.Table.Boxes["Bounding Box"].BoxX
+        local minScreenX, minScreenY = math.huge, math.huge
+        local maxScreenX, maxScreenY = -math.huge, -math.huge
+        local cornersValid = false
 
-        W = math.floor(W)
-        if W % 2 ~= 0 then W = W + 1 end
-        H = math.floor(H)
-        if H % 2 ~= 0 then H = H + 1 end
+        if Esp.Table.Boxes["Bounding Box"].Enabled then
+            local corners = getBoundingCorners(char, Esp.Table.Boxes["Bounding Box"].IncludeAccessories)
+            if corners then
+                for i = 1, 8 do
+                    local p, on = Camera:WorldToViewportPoint(corners[i])
+                    if p.Z > 0 then
+                        if p.X < minScreenX then minScreenX = p.X end
+                        if p.Y < minScreenY then minScreenY = p.Y end
+                        if p.X > maxScreenX then maxScreenX = p.X end
+                        if p.Y > maxScreenY then maxScreenY = p.Y end
+                        cornersValid = true
+                    end
+                end
+            end
+        end
+
+        local posX, posY, W, H
+
+        if cornersValid and Esp.Table.Boxes["Bounding Box"].Enabled then
+            posX = math.floor(minScreenX)
+            posY = math.floor(minScreenY)
+            W = math.floor(maxScreenX - minScreenX) + Esp.Table.Boxes["Bounding Box"].BoxX
+            H = math.floor(maxScreenY - minScreenY) + Esp.Table.Boxes["Bounding Box"].BoxY
+        else
+            local cf = root.CFrame
+            local topOff = 1.8 + Esp.Table.Boxes["Bounding Box"].BoxY
+            local botOff = -3
+            local topWorld = (cf * CFrame.new(0, topOff, 0)).Position
+            local botWorld = (cf * CFrame.new(0, botOff, 0)).Position
+
+            local topVp = Camera:WorldToViewportPoint(topWorld)
+            local botVp = Camera:WorldToViewportPoint(botWorld)
+
+            H = math.abs(botVp.Y - topVp.Y)
+            W = H * 0.6 + Esp.Table.Boxes["Bounding Box"].BoxX
+
+            W = math.floor(W)
+            if W % 2 ~= 0 then W = W + 1 end
+            H = math.floor(H)
+            if H % 2 ~= 0 then H = H + 1 end
+
+            local midX = math.floor(topVp.X)
+            local midY = math.floor((topVp.Y + botVp.Y) * 0.5)
+            posX = midX - math.floor(W * 0.5)
+            posY = midY - math.floor(H * 0.5)
+        end
 
         if W < 4 or H < 4 then
-            obj.Holder.Visible = false
+            hidePlayerEsp(obj)
             continue
         end
-
-        local midX = math.floor(topVp.X)
-        local midY = math.floor((topVp.Y + botVp.Y) * 0.5)
-        local posX = midX - math.floor(W * 0.5)
-        local posY = midY - math.floor(H * 0.5)
 
         obj.Holder.Position = UDim2.new(0, posX, 0, posY)
         obj.Holder.Size = UDim2.new(0, W, 0, H)
@@ -452,58 +858,243 @@ local function updateEsp()
             obj.Filled.Visible = false
         end
 
-        if Esp.Table.Bars["Health Bar"].Enabled then
-            obj.HealthOutline.Position = UDim2.new(0, -6, 0, -1)
-            obj.HealthOutline.Size = UDim2.new(0, 4, 0, H + 2)
-            obj.HealthBg.Size = UDim2.new(0, 2, 0, H)
+        local hpCfg = Esp.Table.Bars["Health Bar"]
+        if hpCfg.Enabled then
             local maxHp = hum.MaxHealth
             local curHp = math.clamp(hum.Health, 0, maxHp)
             local ratio = maxHp > 0 and (curHp / maxHp) or 0
+
+            obj.HealthOutline.Position = UDim2.new(0, -6, 0, -1)
+            obj.HealthOutline.Size = UDim2.new(0, 4, 0, H + 2)
+            obj.HealthBg.Size = UDim2.new(0, 2, 0, H)
             obj.HealthBar.Size = UDim2.new(1, 0, ratio, 0)
-            obj.HealthBar.BackgroundColor3 = Esp.Table.Bars["Health Bar"].Color
+
+            local barColor = hpCfg.DynamicColor and getHealthColor(ratio) or hpCfg.Color
+            obj.HealthBar.BackgroundColor3 = barColor
+
+            if hpCfg.ShowNumber and curHp < maxHp then
+                obj.HealthText.Text = tostring(math.floor(curHp))
+                obj.HealthText.TextColor3 = barColor
+                obj.HealthText.Visible = true
+            else
+                obj.HealthText.Visible = false
+            end
             obj.HealthOutline.Visible = true
         else
             obj.HealthOutline.Visible = false
+            obj.HealthText.Visible = false
+        end
+
+        local armorCfg = Esp.Table.Bars["Armor Bar"]
+        if armorCfg.Enabled then
+            local armorVal = char:FindFirstChild("Armor") or char:FindFirstChild("Shield")
+            local armorNum = 100
+            if armorVal and armorVal:IsA("NumberValue") then
+                armorNum = math.clamp(armorVal.Value, 0, 100)
+            end
+            local armorRatio = armorNum / 100
+            local offsetLeft = hpCfg.Enabled and -11 or -6
+
+            obj.ArmorOutline.Position = UDim2.new(0, offsetLeft, 0, -1)
+            obj.ArmorOutline.Size = UDim2.new(0, 4, 0, H + 2)
+            obj.ArmorBg.Size = UDim2.new(0, 2, 0, H)
+            obj.ArmorBar.Size = UDim2.new(1, 0, armorRatio, 0)
+            obj.ArmorBar.BackgroundColor3 = armorCfg.Color
+            obj.ArmorOutline.Visible = true
+        else
+            obj.ArmorOutline.Visible = false
         end
 
         local textCfg = Esp.Table.Texts
 
         if textCfg.Name.Enabled then
-            obj.NameLabel.Text = player.DisplayName or player.Name
+            local str = textCfg.Name.UseDisplayName and (player.DisplayName or player.Name) or player.Name
+            obj.NameLabel.Text = str
             obj.NameLabel.TextColor3 = textCfg.Name.Color
             obj.NameLabel.Visible = true
         else
             obj.NameLabel.Visible = false
         end
 
-        local nextBottomOffset = 3
+        local bottomY = 3
 
         if textCfg.Distance.Enabled then
-            obj.DistanceLabel.Position = UDim2.new(0.5, 0, 1, nextBottomOffset)
+            obj.DistanceLabel.Position = UDim2.new(0.5, 0, 1, bottomY)
             obj.DistanceLabel.Text = tostring(math.floor(dist)) .. " ST"
             obj.DistanceLabel.TextColor3 = textCfg.Distance.Color
             obj.DistanceLabel.Visible = true
-            nextBottomOffset = nextBottomOffset + 10
+            bottomY = bottomY + 10
         else
             obj.DistanceLabel.Visible = false
         end
 
+        local toolName, toolIcon = getWeaponInfo(char)
+
         if textCfg.Weapon.Enabled then
-            local tool = char:FindFirstChildOfClass("Tool")
-            obj.WeaponLabel.Position = UDim2.new(0.5, 0, 1, nextBottomOffset)
-            obj.WeaponLabel.Text = tool and tool.Name or "None"
+            obj.WeaponLabel.Position = UDim2.new(0.5, 0, 1, bottomY)
+            obj.WeaponLabel.Text = toolName
             obj.WeaponLabel.TextColor3 = textCfg.Weapon.Color
             obj.WeaponLabel.Visible = true
+            bottomY = bottomY + 10
         else
             obj.WeaponLabel.Visible = false
         end
 
-        if textCfg.State.Enabled then
-            obj.StateLabel.Text = hum:GetState().Name
-            obj.StateLabel.TextColor3 = textCfg.State.Color
-            obj.StateLabel.Visible = true
+        if textCfg.WeaponIcon.Enabled and toolIcon then
+            local iconSize = textCfg.WeaponIcon.Size
+            obj.WeaponIcon.Position = UDim2.new(0.5, 0, 1, bottomY)
+            obj.WeaponIcon.Size = UDim2.new(0, iconSize, 0, math.floor(iconSize * 0.5))
+            obj.WeaponIcon.Image = toolIcon
+            obj.WeaponIcon.ImageColor3 = textCfg.WeaponIcon.Color
+            obj.WeaponIcon.Visible = true
         else
-            obj.StateLabel.Visible = false
+            obj.WeaponIcon.Visible = false
+        end
+
+        if textCfg.Flags.Enabled or textCfg.State.Enabled then
+            local activeFlags = {}
+
+            if textCfg.State.Enabled then
+                table.insert(activeFlags, hum:GetState().Name)
+            end
+
+            if textCfg.Flags.Enabled then
+                if hum.Jump then
+                    table.insert(activeFlags, "JUMP")
+                end
+                if hum.Sit then
+                    table.insert(activeFlags, "SIT")
+                end
+                if hum.MoveDirection.Magnitude > 0.05 then
+                    table.insert(activeFlags, "MOV")
+                end
+                if hum.Health < hum.MaxHealth * 0.3 then
+                    table.insert(activeFlags, "LOW")
+                end
+                if char:FindFirstChildOfClass("ForceField") then
+                    table.insert(activeFlags, "FF")
+                end
+            end
+
+            for i = 1, 6 do
+                local fl = obj.FlagLabels[i]
+                if activeFlags[i] then
+                    fl.Text = activeFlags[i]
+                    fl.TextColor3 = textCfg.Flags.Color
+                    fl.Visible = true
+                else
+                    fl.Visible = false
+                end
+            end
+            obj.FlagsContainer.Visible = true
+        else
+            obj.FlagsContainer.Visible = false
+        end
+
+        if Esp.Table.Tracers.Enabled then
+            local originPos
+            if Esp.Table.Tracers.Origin == "Bottom" then
+                originPos = Vector2.new(screenCenter.X, screenSize.Y)
+            elseif Esp.Table.Tracers.Origin == "Center" then
+                originPos = screenCenter
+            elseif Esp.Table.Tracers.Origin == "Mouse" then
+                local m = UserInputService:GetMouseLocation()
+                originPos = Vector2.new(m.X, m.Y)
+            else
+                originPos = Vector2.new(screenCenter.X, screenSize.Y)
+            end
+
+            local destPos = Vector2.new(posX + math.floor(W * 0.5), posY + H)
+            drawLine(obj.TracerLine, originPos, destPos, Esp.Table.Tracers.Color, Esp.Table.Tracers.Thickness)
+        else
+            obj.TracerLine.Visible = false
+        end
+
+        if Esp.Table.HeadDot.Enabled then
+            local headVp, headOn = Camera:WorldToViewportPoint(head.Position)
+            if headOn and headVp.Z > 0 then
+                local rad = Esp.Table.HeadDot.Radius
+                obj.HeadDot.Position = UDim2.new(0, math.floor(headVp.X), 0, math.floor(headVp.Y))
+                obj.HeadDot.Size = UDim2.new(0, rad * 2, 0, rad * 2)
+                obj.HeadDot.BackgroundColor3 = Esp.Table.HeadDot.Color
+                obj.HeadDot.BackgroundTransparency = Esp.Table.HeadDot.Filled and 0 or 1
+                obj.HeadDot.Visible = true
+            else
+                obj.HeadDot.Visible = false
+            end
+        else
+            obj.HeadDot.Visible = false
+        end
+
+        if Esp.Table.LookDirection.Enabled then
+            local startVp, startOn = Camera:WorldToViewportPoint(head.Position)
+            local forwardPos = head.Position + (head.CFrame.LookVector * Esp.Table.LookDirection.Length)
+            local endVp, endOn = Camera:WorldToViewportPoint(forwardPos)
+
+            if (startOn or endOn) and startVp.Z > 0 and endVp.Z > 0 then
+                drawLine(
+                    obj.LookLine,
+                    Vector2.new(startVp.X, startVp.Y),
+                    Vector2.new(endVp.X, endVp.Y),
+                    Esp.Table.LookDirection.Color,
+                    Esp.Table.LookDirection.Thickness
+                )
+            else
+                obj.LookLine.Visible = false
+            end
+        else
+            obj.LookLine.Visible = false
+        end
+
+        if Esp.Table.Skeleton.Enabled then
+            local isR15 = hum.RigType == Enum.HumanoidRigType.R15
+            local joints = isR15 and R15_JOINTS or R6_JOINTS
+            local lineIdx = 1
+
+            for _, pair in ipairs(joints) do
+                local p1 = char:FindFirstChild(pair[1])
+                local p2 = char:FindFirstChild(pair[2])
+
+                if p1 and p2 then
+                    local vp1, on1 = Camera:WorldToViewportPoint(p1.Position)
+                    local vp2, on2 = Camera:WorldToViewportPoint(p2.Position)
+
+                    if (on1 or on2) and vp1.Z > 0 and vp2.Z > 0 then
+                        local l = obj.SkeletonLines[lineIdx]
+                        if l then
+                            drawLine(
+                                l,
+                                Vector2.new(vp1.X, vp1.Y),
+                                Vector2.new(vp2.X, vp2.Y),
+                                Esp.Table.Skeleton.Color,
+                                Esp.Table.Skeleton.Thickness
+                            )
+                            lineIdx = lineIdx + 1
+                        end
+                    end
+                end
+            end
+
+            for i = lineIdx, #obj.SkeletonLines do
+                obj.SkeletonLines[i].Visible = false
+            end
+        else
+            for _, l in ipairs(obj.SkeletonLines) do
+                l.Visible = false
+            end
+        end
+
+        if Esp.Table.Chams.Enabled then
+            obj.ChamHighlight.Adornee = char
+            obj.ChamHighlight.Parent = char
+            obj.ChamHighlight.FillColor = Esp.Table.Chams.FillColor
+            obj.ChamHighlight.OutlineColor = Esp.Table.Chams.OutlineColor
+            obj.ChamHighlight.FillTransparency = Esp.Table.Chams.FillTransparency
+            obj.ChamHighlight.OutlineTransparency = Esp.Table.Chams.OutlineTransparency
+            obj.ChamHighlight.DepthMode = Esp.Table.Chams.VisibleOnly and Enum.HighlightDepthMode.Occluded or Enum.HighlightDepthMode.AlwaysOnTop
+            obj.ChamHighlight.Enabled = true
+        else
+            obj.ChamHighlight.Enabled = false
         end
     end
 end
@@ -513,12 +1104,12 @@ function Esp:Load()
 
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
-            createEspBox(player)
+            createPlayerEsp(player)
         end
     end
 
     Connections.PlayerAdded = Players.PlayerAdded:Connect(function(player)
-        createEspBox(player)
+        createPlayerEsp(player)
     end)
 
     Connections.PlayerRemoving = Players.PlayerRemoving:Connect(function(player)
