@@ -1,924 +1,546 @@
-if getgenv().Syrniki and getgenv().Syrniki.Unload then
-    pcall(getgenv().Syrniki.Unload, getgenv().Syrniki)
-end
-
-local cloneref = cloneref or function(instance) return instance end
-local Workspace = cloneref(game:GetService("Workspace"))
-local Players = cloneref(game:GetService("Players"))
-local RunService = cloneref(game:GetService("RunService"))
-local HttpService = cloneref(game:GetService("HttpService"))
-local CoreGui = cloneref(game:GetService("CoreGui"))
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
-local HTTP_REQUEST = request or (syn and syn.request) or (http and http.request) or http_request
 
-local WorldToViewportPoint = Camera.WorldToViewportPoint
-local NewVector3, NewVector2, Dim, Dim2, DimOffset = Vector3.new, Vector2.new, UDim.new, UDim2.new, UDim2.fromOffset
-local NumSeq, NumKey = NumberSequence.new, NumberSequenceKeypoint.new
-local Format, Clear, Floor, Clamp, Abs, Tan, Rad, Huge = string.format, table.clear, math.floor, math.clamp, math.abs, math.tan, math.rad, math.huge
-local osClock = os.clock
+local Esp = {}
 
-local ZeroVector3 = NewVector3(0, 0, 0)
-local CameraPosition = ZeroVector3
-local CachedFocalLength = 0
-local ViewPortY = 0
-local ViewportCache = {}
-
-local function CameraCache()
-    Camera = Workspace.CurrentCamera or Camera
-    if not Camera then return end
-    local vp = Camera.ViewportSize
-    if vp.Y > 0 then
-        ViewPortY = vp.Y
-        local fov = Camera.FieldOfView
-        if fov and fov > 0 then
-            CachedFocalLength = ViewPortY / (2 * Tan(Rad(fov) * 0.5))
-        end
-    end
-end
-CameraCache()
-Camera:GetPropertyChangedSignal("FieldOfView"):Connect(CameraCache)
-Camera:GetPropertyChangedSignal("ViewportSize"):Connect(CameraCache)
-
-local function GetGuiParent()
-    local ok, res = pcall(gethui)
-    if ok and res then return res end
-    return CoreGui
-end
-
-local function SetProp(obj, prop, val)
-    if obj[prop] ~= val then
-        obj[prop] = val
-    end
-end
-
-local function Changed(data, key, val)
-    if data.Last[key] == val then return false end
-    data.Last[key] = val
-    return true
-end
-
-local function NormalizeName(name)
-    if typeof(name) ~= "string" then return "" end
-    return (name:lower():gsub("[%s_%-]", ""))
-end
-
-local function BuildWeaponViewport(tool)
-    local visualParts = {}
-    for _, desc in ipairs(tool:GetDescendants()) do
-        if desc:IsA("BasePart") and desc.Transparency < 0.9 and desc.Size.Magnitude >= 0.05 then
-            table.insert(visualParts, desc)
-        end
-    end
-    if #visualParts == 0 then return nil end
-
-    local vp = Instance.new("ViewportFrame")
-    vp.BackgroundTransparency = 1
-    vp.Size = Dim2(1, 0, 1, 0)
-    vp.Ambient = Color3.fromRGB(180, 180, 180)
-    vp.LightColor = Color3.fromRGB(255, 255, 255)
-    vp.LightDirection = NewVector3(-1, -1.4, -1).Unit
-
-    local model = Instance.new("Model")
-    local clonedParts = {}
-    for _, p in ipairs(visualParts) do
-        local cp = p:Clone()
-        cp.CanCollide = false
-        cp.Anchored = true
-        for _, child in ipairs(cp:GetChildren()) do
-            if not child:IsA("SpecialMesh") and not child:IsA("Texture") then
-                child:Destroy()
-            end
-        end
-        cp.Parent = model
-        table.insert(clonedParts, cp)
-    end
-
-    model.Parent = vp
-    local centerCf = model:GetBoundingBox()
-    for _, cp in ipairs(clonedParts) do
-        cp.CFrame = centerCf:Inverse() * cp.CFrame
-    end
-
-    local _, size = model:GetBoundingBox()
-    local maxDim = math.max(size.X, size.Y, size.Z)
-    local camDir = (size.Z == maxDim and NewVector3(1.15, 0.35, 0.45) or NewVector3(0.45, 0.35, 1.15)).Unit
-
-    local cam = Instance.new("Camera")
-    cam.FieldOfView = 30
-    cam.CFrame = CFrame.lookAt(camDir * 0.6, ZeroVector3)
-    cam.Parent = vp
-    vp.CurrentCamera = cam
-    return vp
-end
-
-local function GetWeaponViewport(weaponName, tool)
-    if not tool or weaponName == "none" then return nil end
-    local key = NormalizeName(weaponName)
-    local cached = ViewportCache[key]
-    if cached == nil then
-        cached = BuildWeaponViewport(tool) or false
-        ViewportCache[key] = cached
-    end
-    if not cached then return nil end
-    local clone = cached:Clone()
-    local cam = clone:FindFirstChildOfClass("Camera")
-    if cam then clone.CurrentCamera = cam end
-    return clone
-end
-
-getgenv().Syrniki = {
-    Loaded = false,
-    Cache = {},
-    Holder = nil,
-    Threads = {},
-    PreRender = nil,
-    LastRenderTime = 0,
-    Table = {
+Esp.Table = {
+    Enabled = true,
+    TeamCheck = true,
+    MaxDistance = 1000,
+    LimitFPS = 0,
+    Bots = {
         Enabled = false,
-        TeamCheck = true,
-        MaxDistance = 1000,
-        LimitFPS = 0,
-        Bots = {
-            Enabled = false,
-            Name = "bot",
-        },
-        Boxes = {
-            Enabled = true,
-            ["Bounding Box"] = {
-                Enabled = false,
-                IncludeAccessories = false,
-                BoxX = 0,
-                BoxY = 2,
-            },
-            ["Box Glow"] = {
-                Enabled = true,
-                Top = Color3.fromRGB(255, 255, 255),
-                Bot = Color3.fromRGB(255, 255, 255),
-                Transparency = {0.85, 0.85},
-            },
-            Gradients = {
-                Top = Color3.fromRGB(255, 255, 255),
-                Bot = Color3.fromRGB(255, 255, 255),
-            },
-            Filled = {
-                Enabled = false,
-                Top = Color3.fromRGB(255, 255, 255),
-                Bot = Color3.fromRGB(255, 255, 255),
-                Transparency = {0.85, 0.85},
-            },
-        },
-        Bars = {
-            ["Health Bar"] = {
-                Enabled = true,
-                Color = Color3.fromRGB(255, 255, 255),
-            },
-        },
-        Texts = {
-            Name = {
-                Enabled = true,
-                Color = Color3.fromRGB(255, 255, 255),
-            },
-            Distance = {
-                Enabled = true,
-                Color = Color3.fromRGB(200, 200, 200),
-            },
-            Weapon = {
-                Enabled = true,
-                Color = Color3.fromRGB(255, 255, 255),
-            },
-            WeaponIcon = {
-                Enabled = false,
-                Size = 26,
-            },
-            State = {
-                Enabled = false,
-                Color = Color3.fromRGB(255, 255, 255),
-            },
-        },
+        Name = "bot"
     },
+    Boxes = {
+        Enabled = true,
+        ["Bounding Box"] = {
+            Enabled = false,
+            IncludeAccessories = false,
+            BoxX = 0,
+            BoxY = 2
+        },
+        ["Box Glow"] = {
+            Enabled = true,
+            Top = Color3.fromRGB(255, 255, 255),
+            Bot = Color3.fromRGB(255, 255, 255),
+            Transparency = {0.85, 0.85}
+        },
+        Gradients = {
+            Top = Color3.fromRGB(255, 255, 255),
+            Bot = Color3.fromRGB(255, 255, 255)
+        },
+        Filled = {
+            Enabled = false,
+            Top = Color3.fromRGB(255, 255, 255),
+            Bot = Color3.fromRGB(255, 255, 255),
+            Transparency = {0.85, 0.85}
+        }
+    },
+    Bars = {
+        ["Health Bar"] = {
+            Enabled = true,
+            Color = Color3.fromRGB(255, 255, 255)
+        }
+    },
+    Texts = {
+        Name = {
+            Enabled = true,
+            Color = Color3.fromRGB(255, 255, 255)
+        },
+        Distance = {
+            Enabled = true,
+            Color = Color3.fromRGB(200, 200, 200)
+        },
+        Weapon = {
+            Enabled = true,
+            Color = Color3.fromRGB(255, 255, 255)
+        },
+        WeaponIcon = {
+            Enabled = false,
+            Size = 26
+        },
+        State = {
+            Enabled = false,
+            Color = Color3.fromRGB(255, 255, 255)
+        }
+    }
 }
 
-local Syrniki = getgenv().Syrniki
-local Table = Syrniki.Table
+local PixelFont
+local fontTtf = "smallest_pixel-7.ttf"
+local fontJson = "smallest_pixel-7.font"
 
-do
-    local loadedFont = nil
-    pcall(function()
-        local ttfName = "smallest_pixel-7.ttf"
-        local fontJson = "SmallestPixel.font"
-
-        if isfile and writefile and readfile and getcustomasset then
-            local fileData = isfile(ttfName) and readfile(ttfName) or nil
-            if not fileData or #fileData < 5000 then
-                if delfile and isfile(ttfName) then delfile(ttfName) end
-                local res
-                if HTTP_REQUEST then
-                    res = HTTP_REQUEST({
-                        Url = "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf",
-                        Method = "GET"
-                    })
-                    if res and res.Body and #res.Body > 5000 then
-                        writefile(ttfName, res.Body)
-                    end
-                elseif game.HttpGet then
-                    local body = game:HttpGet("https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
-                    if body and #body > 5000 then
-                        writefile(ttfName, body)
-                    end
-                end
-            end
-
-            if isfile(ttfName) and #readfile(ttfName) > 5000 then
-                if isfile(fontJson) and delfile then
-                    delfile(fontJson)
-                end
-                local info = {
-                    name = "SmallestPixel",
-                    faces = {
-                        {
-                            name = "Regular",
-                            weight = 400,
-                            style = "normal",
-                            assetId = getcustomasset(ttfName)
-                        }
-                    }
-                }
-                writefile(fontJson, HttpService:JSONEncode(info))
-                loadedFont = Font.new(getcustomasset(fontJson), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-            end
-        end
-    end)
-
-    if not loadedFont then
-        pcall(function()
-            loadedFont = Font.fromId(12187377099, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+if writefile and readfile and isfile and getcustomasset then
+    if not isfile(fontTtf) then
+        local s, data = pcall(function()
+            return game:HttpGet("https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
         end)
-    end
-
-    Syrniki.SmallestPixel = loadedFont or Font.fromEnum(Enum.Font.Code)
-end
-
-function Syrniki:CreateObjects(className, props)
-    local inst = Instance.new(className)
-    for prop, val in pairs(props or {}) do
-        inst[prop] = val
-    end
-    return inst
-end
-
-local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
-    local lbl = Syrniki:CreateObjects("TextLabel", {
-        Parent = parent,
-        FontFace = font,
-        TextSize = size,
-        LayoutOrder = order or 1,
-        TextColor3 = color or Color3.fromRGB(255, 255, 255),
-        Text = text or "",
-        TextXAlignment = xAlign or Enum.TextXAlignment.Center,
-        BorderSizePixel = 0,
-        Visible = false,
-        BackgroundTransparency = 1,
-        ZIndex = 5,
-        AutomaticSize = Enum.AutomaticSize.XY,
-        Size = Dim2(0, 0, 0, 0),
-        TextStrokeTransparency = 1,
-    })
-    Syrniki:CreateObjects("UIStroke", {
-        Parent = lbl,
-        Color = Color3.fromRGB(0, 0, 0),
-        LineJoinMode = Enum.LineJoinMode.Miter,
-        Thickness = 1,
-    })
-    return lbl
-end
-
-function Syrniki:CreateHolder()
-    if self.Holder and self.Holder.Parent then return end
-    self.Holder = self:CreateObjects("ScreenGui", {
-        Name = "\n",
-        Parent = GetGuiParent(),
-        ScreenInsets = Enum.ScreenInsets.None,
-        ZIndexBehavior = Enum.ZIndexBehavior.Global,
-        ResetOnSpawn = false,
-        DisplayOrder = 10,
-        IgnoreGuiInset = true,
-    })
-end
-
-function Syrniki:InitEsp(Data)
-    local Objects = Data.Objects
-
-    Objects["TargetHolder"] = self:CreateObjects("Frame", {
-        Parent = self.Holder,
-        Visible = false,
-        BackgroundTransparency = 1,
-        Position = Dim2(0, 0, 0, 0),
-        Size = Dim2(0, 0, 0, 0),
-        BorderSizePixel = 0,
-    })
-
-    Objects["TopHolder"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        AnchorPoint = NewVector2(0, 1),
-        Position = Dim2(0, 0, 0, -3),
-        Size = Dim2(1, 0, 0, 0),
-        BorderSizePixel = 0,
-    })
-    self:CreateObjects("UIListLayout", {
-        Parent = Objects["TopHolder"],
-        VerticalAlignment = Enum.VerticalAlignment.Bottom,
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        Padding = Dim(0, 1),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    })
-
-    Objects["BottomHolder"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        AutomaticSize = Enum.AutomaticSize.Y,
-        BackgroundTransparency = 1,
-        Position = Dim2(0, 0, 1, 3),
-        Size = Dim2(1, 0, 0, 0),
-        BorderSizePixel = 0,
-    })
-    self:CreateObjects("UIListLayout", {
-        Parent = Objects["BottomHolder"],
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        Padding = Dim(0, 1),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    })
-
-    Objects["RightHolder"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        AutomaticSize = Enum.AutomaticSize.XY,
-        BackgroundTransparency = 1,
-        Position = Dim2(1, 5, 0, -1),
-        Size = Dim2(0, 0, 1, 0),
-        BorderSizePixel = 0,
-    })
-    self:CreateObjects("UIListLayout", {
-        Parent = Objects["RightHolder"],
-        HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        Padding = Dim(0, 1),
-        SortOrder = Enum.SortOrder.LayoutOrder,
-    })
-
-    Objects["BoxGlow"] = self:CreateObjects("ImageLabel", {
-        Parent = Objects["TargetHolder"],
-        Image = "rbxassetid://110204605000367",
-        ScaleType = Enum.ScaleType.Slice,
-        SliceCenter = Rect.new(NewVector2(21, 21), NewVector2(79, 79)),
-        ImageTransparency = 0.65,
-        ResampleMode = Enum.ResamplerMode.Pixelated,
-        BackgroundTransparency = 1,
-        Position = Dim2(0, -21, 0, -21),
-        Size = Dim2(1, 42, 1, 42),
-        BorderSizePixel = 0,
-    })
-    Objects["BoxGlowGradient"] = self:CreateObjects("UIGradient", {
-        Parent = Objects["BoxGlow"],
-        Rotation = 90,
-        Color = ColorSequence.new(Color3.fromRGB(0, 0, 0)),
-        Transparency = NumSeq({NumKey(0, 0), NumKey(1, 0)}),
-    })
-
-    Objects["BoxFill"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        Visible = false,
-        BackgroundTransparency = 0,
-        Position = Dim2(0, 0, 0, 0),
-        Size = Dim2(1, 0, 1, 0),
-        BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-    })
-    Objects["BoxFillGradient"] = self:CreateObjects("UIGradient", {
-        Parent = Objects["BoxFill"],
-        Rotation = 90,
-        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
-        Transparency = NumSeq({NumKey(0, 1), NumKey(1, 1)}),
-    })
-
-    Objects["BoxOutlineHolder"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        Visible = false,
-        BackgroundTransparency = 1,
-        Position = Dim2(0, 0, 0, 0),
-        Size = Dim2(1, 0, 1, 0),
-        BorderSizePixel = 0,
-    })
-    self:CreateObjects("UIStroke", {
-        Parent = Objects["BoxOutlineHolder"],
-        Thickness = 3,
-        LineJoinMode = Enum.LineJoinMode.Miter,
-    })
-
-    Objects["BoxInlineHolder"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        Visible = false,
-        BackgroundTransparency = 1,
-        Position = Dim2(0, -1, 0, -1),
-        Size = Dim2(1, 2, 1, 2),
-        BorderSizePixel = 0,
-    })
-    local inlineStroke = self:CreateObjects("UIStroke", {
-        Parent = Objects["BoxInlineHolder"],
-        Color = Color3.fromRGB(255, 255, 255),
-        LineJoinMode = Enum.LineJoinMode.Miter,
-        Thickness = 1,
-    })
-    Objects["BoxInlineGradient"] = self:CreateObjects("UIGradient", {
-        Parent = inlineStroke,
-        Rotation = 90,
-        Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
-    })
-
-    Objects["HealthBarOutline"] = self:CreateObjects("Frame", {
-        Parent = Objects["TargetHolder"],
-        ZIndex = 5,
-        Visible = false,
-        AnchorPoint = NewVector2(1, 0),
-        Position = Dim2(0, -6, 0, -1),
-        Size = Dim2(0, 2, 1, 2),
-        BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-    })
-    self:CreateObjects("UIStroke", {
-        Parent = Objects["HealthBarOutline"],
-        Thickness = 1,
-        LineJoinMode = Enum.LineJoinMode.Miter,
-        Color = Color3.fromRGB(0, 0, 0),
-    })
-
-    Objects["HealthBar"] = self:CreateObjects("Frame", {
-        Parent = Objects["HealthBarOutline"],
-        ZIndex = 6,
-        AnchorPoint = NewVector2(0, 1),
-        Position = Dim2(0, 0, 1, 0),
-        Size = Dim2(1, 0, 1, 0),
-        BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-    })
-    Objects["HealthBarGradient"] = self:CreateObjects("UIGradient", {
-        Parent = Objects["HealthBar"],
-        Rotation = 90,
-        Color = ColorSequence.new(Table.Bars["Health Bar"].Color),
-    })
-
-    Objects["HealthBarText"] = self:CreateObjects("TextLabel", {
-        Parent = Objects["HealthBarOutline"],
-        FontFace = Syrniki.SmallestPixel,
-        TextSize = 9,
-        ZIndex = 10,
-        TextColor3 = Color3.fromRGB(255, 255, 255),
-        Text = "",
-        TextXAlignment = Enum.TextXAlignment.Center,
-        BorderSizePixel = 0,
-        Visible = false,
-        BackgroundTransparency = 1,
-        AutomaticSize = Enum.AutomaticSize.XY,
-        AnchorPoint = NewVector2(0.5, 0.5),
-        Position = Dim2(0.5, 0, 1, 0),
-        TextStrokeTransparency = 1,
-    })
-    self:CreateObjects("UIStroke", {
-        Parent = Objects["HealthBarText"],
-        Color = Color3.fromRGB(0, 0, 0),
-        LineJoinMode = Enum.LineJoinMode.Miter,
-        Thickness = 1,
-    })
-
-    Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 9, 2, "", Table.Texts.Name.Color)
-    Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 9, 1, "", Table.Texts.Distance.Color)
-    Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 9, 2, "none", Table.Texts.Weapon.Color)
-
-    Objects["StateFlag"] = CreatePixelLabel(Objects["RightHolder"], Syrniki.SmallestPixel, 9, 1, "Standing", Table.Texts.State.Color, Enum.TextXAlignment.Left)
-
-    Objects["WeaponIcon"] = self:CreateObjects("Frame", {
-        Parent = Objects["BottomHolder"],
-        LayoutOrder = 3,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        Visible = false,
-        Size = DimOffset(50, 26),
-        ZIndex = 5,
-    })
-end
-
-function Syrniki:CalculateBox(Data)
-    local RootPart = Data.RootPart
-    if not RootPart then return nil, nil, nil, nil, false end
-
-    local RootScreen, OnScreen = WorldToViewportPoint(Camera, RootPart.Position)
-    if not OnScreen or RootScreen.Z <= 0 then return nil, nil, nil, nil, false end
-
-    local BoundingBox = Table.Boxes["Bounding Box"]
-    if BoundingBox.Enabled and Data.Character then
-        local ScrMinX, ScrMinY = Huge, Huge
-        local ScrMaxX, ScrMaxY = -Huge, -Huge
-        local HasValidParts = false
-
-        for _, Part in ipairs(Data.Character:GetChildren()) do
-            if Part:IsA("BasePart") and Part.Transparency ~= 1 and Part ~= RootPart then
-                if not BoundingBox.IncludeAccessories and Part.Parent:IsA("Accessory") then
-                    continue
-                end
-                local PartScreen, PartOnScreen = WorldToViewportPoint(Camera, Part.Position)
-                if PartOnScreen and PartScreen.Z > 0 then
-                    HasValidParts = true
-                    local Cf, Sz = Part.CFrame, Part.Size
-                    local HX, HY, HZ = Sz.X * 0.5, Sz.Y * 0.5, Sz.Z * 0.5
-                    local RX, UY, LZ = Cf.RightVector, Cf.UpVector, Cf.LookVector
-                    local DepthScale = (CachedFocalLength > 0 and CachedFocalLength or (ViewPortY * 0.7)) / PartScreen.Z
-                    local Ex = (Abs(RX.X * HX) + Abs(UY.X * HY) + Abs(LZ.X * HZ)) * DepthScale
-                    local Ey = (Abs(RX.Y * HX) + Abs(UY.Y * HY) + Abs(LZ.Y * HZ)) * DepthScale
-
-                    if PartScreen.X - Ex < ScrMinX then ScrMinX = PartScreen.X - Ex end
-                    if PartScreen.X + Ex > ScrMaxX then ScrMaxX = PartScreen.X + Ex end
-                    if PartScreen.Y - Ey < ScrMinY then ScrMinY = PartScreen.Y - Ey end
-                    if PartScreen.Y + Ey > ScrMaxY then ScrMaxY = PartScreen.Y + Ey end
-                end
-            end
-        end
-
-        if HasValidParts then
-            local PadX, PadY = BoundingBox.BoxX, BoundingBox.BoxY
-            local W = (ScrMaxX - ScrMinX) + PadX
-            local H = (ScrMaxY - ScrMinY) + PadY
-            return W, H, ScrMinX - (PadX * 0.5), ScrMinY - (PadY * 0.5), true
+        if s and data and #data > 0 then
+            writefile(fontTtf, data)
         end
     end
 
-    local Scale = (RootPart.Size.Y * ViewPortY) / (RootScreen.Z * 2)
-    local W, H = 3 * Scale, 4.5 * Scale
-    return W, H, RootScreen.X - (W * 0.5), RootScreen.Y - (H * 0.5), true
+    if not isfile(fontJson) then
+        local config = HttpService:JSONEncode({
+            name = "SmallestPixel",
+            faces = {
+                {
+                    name = "Regular",
+                    weight = 400,
+                    style = "normal",
+                    assetId = getcustomasset(fontTtf)
+                }
+            }
+        })
+        writefile(fontJson, config)
+    end
+
+    local s, loaded = pcall(function()
+        return Font.new(getcustomasset(fontJson))
+    end)
+    if s and loaded then
+        PixelFont = loaded
+    end
 end
 
-function Syrniki:AddTarget(Target)
-    local IsPlayer = Target:IsA("Player")
-    local BotName = Table.Bots.Name or "bot"
-    local IsBot = not IsPlayer and Target.Name == BotName and Target:IsA("Model")
-    if not IsPlayer and not IsBot then return end
-    if self.Cache[Target] or (IsPlayer and Target == LocalPlayer) then return end
+if not PixelFont then
+    local s, fallback = pcall(function()
+        return Font.fromId(12187377099)
+    end)
+    if s and fallback then
+        PixelFont = fallback
+    end
+end
 
-    local Data = {
-        Target = Target,
-        IsBot = IsBot,
-        IsPlayer = IsPlayer,
-        Objects = {},
-        Conns = {},
-        Last = {},
-        Character = nil,
-        RootPart = nil,
-        Humanoid = nil,
-        CurrentWeapon = "none",
-        ToolInstance = nil,
-        WeaponDirty = true,
-        IconWeapon = nil,
+local function getContainer()
+    local ok, res = pcall(function()
+        return gethui()
+    end)
+    if ok and res then return res end
+    ok, res = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+    if ok and res then return res end
+    return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SyrnikiEsp"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 999999
+ScreenGui.Parent = getContainer()
+
+local Cache = {}
+local Connections = {}
+local lastFrameTime = 0
+
+local function applyLabelStyle(label)
+    if PixelFont then
+        label.FontFace = PixelFont
+    else
+        label.Font = Enum.Font.Code
+    end
+    label.TextSize = 9
+    label.TextStrokeTransparency = 0
+    label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+    label.BackgroundTransparency = 1
+    label.BorderSizePixel = 0
+    label.TextXAlignment = Enum.TextXAlignment.Center
+    label.TextYAlignment = Enum.TextYAlignment.Center
+end
+
+local function createEspBox(player)
+    local holder = Instance.new("Frame")
+    holder.Name = player.Name
+    holder.BackgroundTransparency = 1
+    holder.BorderSizePixel = 0
+    holder.Visible = false
+    holder.Parent = ScreenGui
+
+    local glow = Instance.new("ImageLabel")
+    glow.Name = "Glow"
+    glow.BackgroundTransparency = 1
+    glow.BorderSizePixel = 0
+    glow.Image = "rbxassetid://110204605000367"
+    glow.ScaleType = Enum.ScaleType.Slice
+    glow.SliceCenter = Rect.new(20, 20, 108, 108)
+    glow.AnchorPoint = Vector2.new(0.5, 0.5)
+    glow.Position = UDim2.new(0.5, 0, 0.5, 0)
+    glow.ZIndex = 0
+    glow.Parent = holder
+
+    local glowGrad = Instance.new("UIGradient")
+    glowGrad.Rotation = 90
+    glowGrad.Parent = glow
+
+    local filled = Instance.new("Frame")
+    filled.Name = "Filled"
+    filled.BorderSizePixel = 0
+    filled.Position = UDim2.new(0, 0, 0, 0)
+    filled.Size = UDim2.new(1, 0, 1, 0)
+    filled.ZIndex = 1
+    filled.Parent = holder
+
+    local filledGrad = Instance.new("UIGradient")
+    filledGrad.Rotation = 90
+    filledGrad.Parent = filled
+
+    local boxOutline = Instance.new("Frame")
+    boxOutline.Name = "BoxOutline"
+    boxOutline.BackgroundTransparency = 1
+    boxOutline.Position = UDim2.new(0, -1, 0, -1)
+    boxOutline.Size = UDim2.new(1, 2, 1, 2)
+    boxOutline.ZIndex = 2
+    boxOutline.Parent = holder
+
+    local outlineStroke = Instance.new("UIStroke")
+    outlineStroke.Thickness = 1
+    outlineStroke.Color = Color3.fromRGB(0, 0, 0)
+    outlineStroke.LineJoinMode = Enum.LineJoinMode.Miter
+    outlineStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    outlineStroke.Parent = boxOutline
+
+    local box = Instance.new("Frame")
+    box.Name = "Box"
+    box.BackgroundTransparency = 1
+    box.Position = UDim2.new(0, 0, 0, 0)
+    box.Size = UDim2.new(1, 0, 1, 0)
+    box.ZIndex = 3
+    box.Parent = holder
+
+    local boxStroke = Instance.new("UIStroke")
+    boxStroke.Thickness = 1
+    boxStroke.Color = Color3.fromRGB(255, 255, 255)
+    boxStroke.LineJoinMode = Enum.LineJoinMode.Miter
+    boxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    boxStroke.Parent = box
+
+    local boxGrad = Instance.new("UIGradient")
+    boxGrad.Rotation = 90
+    boxGrad.Parent = boxStroke
+
+    local boxInner = Instance.new("Frame")
+    boxInner.Name = "BoxInner"
+    boxInner.BackgroundTransparency = 1
+    boxInner.Position = UDim2.new(0, 1, 0, 1)
+    boxInner.Size = UDim2.new(1, -2, 1, -2)
+    boxInner.ZIndex = 4
+    boxInner.Parent = holder
+
+    local innerStroke = Instance.new("UIStroke")
+    innerStroke.Thickness = 1
+    innerStroke.Color = Color3.fromRGB(0, 0, 0)
+    innerStroke.LineJoinMode = Enum.LineJoinMode.Miter
+    innerStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    innerStroke.Parent = boxInner
+
+    local healthOutline = Instance.new("Frame")
+    healthOutline.Name = "HealthOutline"
+    healthOutline.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    healthOutline.BorderSizePixel = 0
+    healthOutline.Position = UDim2.new(0, -6, 0, -1)
+    healthOutline.Size = UDim2.new(0, 4, 1, 2)
+    healthOutline.ZIndex = 3
+    healthOutline.Parent = holder
+
+    local healthBg = Instance.new("Frame")
+    healthBg.Name = "HealthBg"
+    healthBg.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    healthBg.BorderSizePixel = 0
+    healthBg.Position = UDim2.new(0, 1, 0, 1)
+    healthBg.Size = UDim2.new(1, -2, 1, -2)
+    healthBg.Parent = healthOutline
+
+    local healthBar = Instance.new("Frame")
+    healthBar.Name = "HealthBar"
+    healthBar.BorderSizePixel = 0
+    healthBar.AnchorPoint = Vector2.new(0, 1)
+    healthBar.Position = UDim2.new(0, 0, 1, 0)
+    healthBar.Size = UDim2.new(1, 0, 1, 0)
+    healthBar.Parent = healthBg
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "NameLabel"
+    nameLabel.AnchorPoint = Vector2.new(0.5, 1)
+    nameLabel.Position = UDim2.new(0.5, 0, 0, -3)
+    nameLabel.Size = UDim2.new(0, 200, 0, 9)
+    nameLabel.ZIndex = 5
+    applyLabelStyle(nameLabel)
+    nameLabel.Parent = holder
+
+    local distLabel = Instance.new("TextLabel")
+    distLabel.Name = "DistanceLabel"
+    distLabel.AnchorPoint = Vector2.new(0.5, 0)
+    distLabel.Position = UDim2.new(0.5, 0, 1, 3)
+    distLabel.Size = UDim2.new(0, 200, 0, 9)
+    distLabel.ZIndex = 5
+    applyLabelStyle(distLabel)
+    distLabel.Parent = holder
+
+    local weaponLabel = Instance.new("TextLabel")
+    weaponLabel.Name = "WeaponLabel"
+    weaponLabel.AnchorPoint = Vector2.new(0.5, 0)
+    weaponLabel.Position = UDim2.new(0.5, 0, 1, 13)
+    weaponLabel.Size = UDim2.new(0, 200, 0, 9)
+    weaponLabel.ZIndex = 5
+    applyLabelStyle(weaponLabel)
+    weaponLabel.Parent = holder
+
+    local stateLabel = Instance.new("TextLabel")
+    stateLabel.Name = "StateLabel"
+    stateLabel.AnchorPoint = Vector2.new(0, 0)
+    stateLabel.Position = UDim2.new(1, 4, 0, 0)
+    stateLabel.Size = UDim2.new(0, 100, 0, 9)
+    stateLabel.ZIndex = 5
+    applyLabelStyle(stateLabel)
+    stateLabel.TextXAlignment = Enum.TextXAlignment.Left
+    stateLabel.Parent = holder
+
+    Cache[player] = {
+        Holder = holder,
+        Glow = glow,
+        GlowGrad = glowGrad,
+        Filled = filled,
+        FilledGrad = filledGrad,
+        BoxOutline = boxOutline,
+        Box = box,
+        BoxGrad = boxGrad,
+        BoxInner = boxInner,
+        HealthOutline = healthOutline,
+        HealthBg = healthBg,
+        HealthBar = healthBar,
+        NameLabel = nameLabel,
+        DistanceLabel = distLabel,
+        WeaponLabel = weaponLabel,
+        StateLabel = stateLabel
     }
+end
 
-    self:InitEsp(Data)
-    self.Cache[Target] = Data
-
-    local function BindCharacter(char)
-        Data.Character = char
-        Data.WeaponDirty = true
-        if not char then return end
-        Data.Conns.ChildAdded = char.ChildAdded:Connect(function() Data.WeaponDirty = true end)
-        Data.Conns.ChildRemoved = char.ChildRemoved:Connect(function() Data.WeaponDirty = true end)
-    end
-
-    if IsPlayer then
-        Data.Conns.CharAdded = Target.CharacterAdded:Connect(BindCharacter)
-        if Target.Character then BindCharacter(Target.Character) end
-    else
-        BindCharacter(Target)
+local function destroyPlayerEsp(player)
+    if Cache[player] then
+        Cache[player].Holder:Destroy()
+        Cache[player] = nil
     end
 end
 
-function Syrniki:RemoveTarget(Target)
-    local Data = self.Cache[Target]
-    if not Data then return end
-    for _, conn in pairs(Data.Conns) do conn:Disconnect() end
-    Clear(Data.Conns)
-    if Data.Objects.TargetHolder then
-        Data.Objects.TargetHolder:Destroy()
-    end
-    Clear(Data.Objects)
-    self.Cache[Target] = nil
-end
-
-function Syrniki:HideTarget(Data)
-    local holder = Data.Objects.TargetHolder
-    if holder and holder.Visible then
-        holder.Visible = false
-    end
-end
-
-function Syrniki:Update(Target, Data)
-    local Objects = Data.Objects
-    local BoxesCfg, TextsCfg = Table.Boxes, Table.Texts
-
-    if Data.IsPlayer then
-        Data.Character = Target.Character
-    end
-
-    local Character = Data.Character
-    if not Character or not Character.Parent then
-        return self:HideTarget(Data)
-    end
-
-    if Table.TeamCheck and Data.IsPlayer and LocalPlayer.Team and Target.Team == LocalPlayer.Team then
-        return self:HideTarget(Data)
-    end
-
-    local RootPart = Data.RootPart
-    if not RootPart or not RootPart.Parent then
-        RootPart = Character:FindFirstChild("HumanoidRootPart")
-            or Character.PrimaryPart
-            or Character:FindFirstChild("Torso")
-            or Character:FindFirstChild("UpperTorso")
-            or Character:FindFirstChild("Head")
-        Data.RootPart = RootPart
-    end
-
-    local Humanoid = Data.Humanoid
-    if not Humanoid or not Humanoid.Parent then
-        Humanoid = Character:FindFirstChildOfClass("Humanoid")
-        Data.Humanoid = Humanoid
-    end
-
-    if not RootPart or not Humanoid or Humanoid.Health <= 0 then
-        return self:HideTarget(Data)
-    end
-
-    local Distance = (CameraPosition - RootPart.Position).Magnitude
-    if Distance > Table.MaxDistance then
-        return self:HideTarget(Data)
-    end
-
-    local W, H, X, Y, OnScreen = self:CalculateBox(Data)
-    if not OnScreen or not W then
-        return self:HideTarget(Data)
-    end
-
-    W = Floor(W + 0.5)
-    H = Floor(H + 0.5)
-    X = Floor(X + 0.5)
-    Y = Floor(Y + 0.5)
-
-    if (W % 2) ~= 0 then
-        W = W + 1
-    end
-
-    SetProp(Objects.TargetHolder, "Visible", true)
-
-    if Changed(Data, "Pos", X * 100000 + Y) then
-        Objects.TargetHolder.Position = DimOffset(X, Y)
-    end
-
-    if Changed(Data, "Size", W * 100000 + H) then
-        Objects.TargetHolder.Size = DimOffset(W, H)
-        Objects.BoxGlow.Size = DimOffset(W + 42, H + 42)
-        Objects.HealthBarOutline.Size = DimOffset(2, H + 2)
-    end
-
-    if BoxesCfg.Enabled then
-        local glow = BoxesCfg["Box Glow"]
-        SetProp(Objects.BoxGlow, "ImageTransparency", glow.Enabled and 0 or 1)
-        if glow.Enabled then
-            if Changed(Data, "GlowTop", glow.Top) or Changed(Data, "GlowBot", glow.Bot) then
-                Objects.BoxGlowGradient.Color = ColorSequence.new(glow.Top, glow.Bot)
-            end
-            local t1, t2 = glow.Transparency[1], glow.Transparency[2]
-            if Changed(Data, "GlowT1", t1) or Changed(Data, "GlowT2", t2) then
-                Objects.BoxGlowGradient.Transparency = NumSeq({NumKey(0, t1), NumKey(1, t2)})
-            end
-        end
-
-        SetProp(Objects.BoxOutlineHolder, "Visible", true)
-        SetProp(Objects.BoxInlineHolder, "Visible", true)
-        if Changed(Data, "GradTop", BoxesCfg.Gradients.Top) or Changed(Data, "GradBot", BoxesCfg.Gradients.Bot) then
-            Objects.BoxInlineGradient.Color = ColorSequence.new(BoxesCfg.Gradients.Top, BoxesCfg.Gradients.Bot)
-        end
-
-        local fill = BoxesCfg.Filled
-        SetProp(Objects.BoxFill, "Visible", fill.Enabled)
-        if fill.Enabled then
-            if Changed(Data, "FillTop", fill.Top) or Changed(Data, "FillBot", fill.Bot) then
-                Objects.BoxFillGradient.Color = ColorSequence.new(fill.Top, fill.Bot)
-            end
-            local t1, t2 = fill.Transparency[1], fill.Transparency[2]
-            if Changed(Data, "FillT1", t1) or Changed(Data, "FillT2", t2) then
-                Objects.BoxFillGradient.Transparency = NumSeq({NumKey(0, t1), NumKey(1, t2)})
-            end
-        end
-    else
-        SetProp(Objects.BoxGlow, "ImageTransparency", 1)
-        SetProp(Objects.BoxOutlineHolder, "Visible", false)
-        SetProp(Objects.BoxInlineHolder, "Visible", false)
-        SetProp(Objects.BoxFill, "Visible", false)
-    end
-
-    SetProp(Objects.TargetName, "Visible", TextsCfg.Name.Enabled)
-    if TextsCfg.Name.Enabled then
-        local name = Data.IsBot and "Bot" or (Target.DisplayName or Target.Name)
-        if Changed(Data, "Name", name) then Objects.TargetName.Text = name end
-        if Changed(Data, "NameColor", TextsCfg.Name.Color) then Objects.TargetName.TextColor3 = TextsCfg.Name.Color end
-    end
-
-    SetProp(Objects.Distance, "Visible", TextsCfg.Distance.Enabled)
-    if TextsCfg.Distance.Enabled then
-        local d = Floor(Distance)
-        if Changed(Data, "Dist", d) then Objects.Distance.Text = Format("%d st", d) end
-        if Changed(Data, "DistColor", TextsCfg.Distance.Color) then Objects.Distance.TextColor3 = TextsCfg.Distance.Color end
-    end
-
-    local HealthCfg = Table.Bars["Health Bar"]
-    SetProp(Objects.HealthBarOutline, "Visible", HealthCfg.Enabled)
-    if HealthCfg.Enabled then
-        local health = Humanoid.Health
-        local maxHealth = math.max(Humanoid.MaxHealth, 1)
-        local ratio = Clamp(health / maxHealth, 0, 1)
-
-        if Changed(Data, "Ratio", ratio) then
-            Objects.HealthBar.Size = Dim2(1, 0, ratio, 0)
-        end
-        if Changed(Data, "HealthColor", HealthCfg.Color) then
-            Objects.HealthBarGradient.Color = ColorSequence.new(HealthCfg.Color)
-        end
-
-        if ratio < 1 then
-            SetProp(Objects.HealthBarText, "Visible", true)
-            local hp = Floor(health)
-            if Changed(Data, "HP", hp) then
-                Objects.HealthBarText.Text = Format("%d", hp)
-                Objects.HealthBarText.Position = Dim2(0.5, 0, 1 - ratio, 0)
-            end
-        else
-            SetProp(Objects.HealthBarText, "Visible", false)
-        end
-    end
-
-    SetProp(Objects.StateFlag, "Visible", TextsCfg.State.Enabled)
-    if TextsCfg.State.Enabled then
-        local st = Humanoid:GetState()
-        local text = "Standing"
-        if st == Enum.HumanoidStateType.Jumping or st == Enum.HumanoidStateType.Freefall then
-            text = "Jumping"
-        elseif Humanoid.MoveDirection.Magnitude > 0 then
-            text = "Walking"
-        end
-        if Changed(Data, "State", text) then Objects.StateFlag.Text = text end
-        if Changed(Data, "StateColor", TextsCfg.State.Color) then Objects.StateFlag.TextColor3 = TextsCfg.State.Color end
-    end
-
-    if Data.WeaponDirty then
-        local tool = Character:FindFirstChildOfClass("Tool")
-        Data.CurrentWeapon = tool and tool.Name or "none"
-        Data.ToolInstance = tool
-        Data.WeaponDirty = false
-    end
-
-    local weapon = Data.CurrentWeapon
-    local hasWeapon = weapon ~= "none"
-    local iconCfg = TextsCfg.WeaponIcon
-    local showIcon = iconCfg and iconCfg.Enabled and hasWeapon
-    local showText = TextsCfg.Weapon.Enabled and hasWeapon and not showIcon
-
-    SetProp(Objects.Weapon, "Visible", showText)
-    if showText then
-        if Changed(Data, "Weapon", weapon) then Objects.Weapon.Text = weapon end
-        if Changed(Data, "WeaponColor", TextsCfg.Weapon.Color) then Objects.Weapon.TextColor3 = TextsCfg.Weapon.Color end
-    end
-
-    if showIcon then
-        local iconSize = iconCfg.Size or 26
-        if Changed(Data, "IconSize", iconSize) then
-            Objects.WeaponIcon.Size = DimOffset(Floor(iconSize * 1.9), iconSize)
-        end
-        if Data.IconWeapon ~= weapon then
-            Data.IconWeapon = weapon
-            Objects.WeaponIcon:ClearAllChildren()
-            local vp = GetWeaponViewport(weapon, Data.ToolInstance)
-            if vp then
-                vp.Size = Dim2(1, 0, 1, 0)
-                vp.Position = Dim2(0, 0, 0, 0)
-                vp.BackgroundTransparency = 1
-                vp.BorderSizePixel = 0
-                vp.ZIndex = 10
-                vp.Visible = true
-                vp.Parent = Objects.WeaponIcon
-            end
-        end
-        SetProp(Objects.WeaponIcon, "Visible", #Objects.WeaponIcon:GetChildren() > 0)
-    elseif Objects.WeaponIcon.Visible or Data.IconWeapon then
-        Objects.WeaponIcon.Visible = false
-        Objects.WeaponIcon:ClearAllChildren()
-        Data.IconWeapon = nil
-    end
-end
-
-function Syrniki:Load()
-    if self.Loaded then return self end
-    self.Loaded = true
-
-    CameraCache()
-    self:CreateHolder()
-
-    for _, Player in ipairs(Players:GetPlayers()) do
-        self:AddTarget(Player)
-    end
-
-    self.Threads.PlayerAdded = Players.PlayerAdded:Connect(function(Player)
-        self:AddTarget(Player)
-    end)
-    self.Threads.PlayerRemoving = Players.PlayerRemoving:Connect(function(Player)
-        self:RemoveTarget(Player)
-    end)
-
-    self.PreRender = RunService.RenderStepped:Connect(function()
-        if not Table.Enabled then
-            for _, Data in pairs(self.Cache) do
-                self:HideTarget(Data)
-            end
+local function updateEsp()
+    if Esp.Table.LimitFPS > 0 then
+        local now = os.clock()
+        if now - lastFrameTime < (1 / Esp.Table.LimitFPS) then
             return
         end
+        lastFrameTime = now
+    end
 
-        if Table.LimitFPS and Table.LimitFPS > 0 then
-            local now = osClock()
-            if now - self.LastRenderTime < (1 / Table.LimitFPS) then return end
-            self.LastRenderTime = now
+    if not Esp.Table.Enabled then
+        for _, obj in pairs(Cache) do
+            obj.Holder.Visible = false
+        end
+        return
+    end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player == LocalPlayer then continue end
+
+        local obj = Cache[player]
+        if not obj then
+            createEspBox(player)
+            obj = Cache[player]
         end
 
-        Camera = Workspace.CurrentCamera
-        if not Camera then return end
-        CameraCache()
-        CameraPosition = Camera.CFrame.Position
+        local char = player.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-        for Target, Data in pairs(self.Cache) do
-            self:Update(Target, Data)
+        if not (char and root and hum and hum.Health > 0) then
+            obj.Holder.Visible = false
+            continue
         end
-    end)
 
-    self.Threads.Watchdog = task.spawn(function()
-        while self.Loaded do
-            task.wait(2.5)
-            if not self.Holder or not self.Holder.Parent then
-                self:CreateHolder()
-                for _, Data in pairs(self.Cache) do
-                    if Data.Objects.TargetHolder then
-                        Data.Objects.TargetHolder.Parent = self.Holder
-                    end
-                end
-            end
-            for _, Player in ipairs(Players:GetPlayers()) do
-                if Player ~= LocalPlayer and not self.Cache[Player] then
-                    self:AddTarget(Player)
-                end
-            end
-            if Table.Bots.Enabled then
-                local botName = Table.Bots.Name or "bot"
-                for _, obj in ipairs(Workspace:GetChildren()) do
-                    if obj:IsA("Model") and obj.Name == botName and not self.Cache[obj] then
-                        self:AddTarget(obj)
-                    end
-                end
-            end
+        if Esp.Table.TeamCheck and player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team then
+            obj.Holder.Visible = false
+            continue
         end
-    end)
 
-    return self
+        if not Esp.Table.Bots.Enabled and string.find(string.lower(player.Name), string.lower(Esp.Table.Bots.Name)) then
+            obj.Holder.Visible = false
+            continue
+        end
+
+        local dist = (root.Position - Camera.CFrame.Position).Magnitude
+        if dist > Esp.Table.MaxDistance then
+            obj.Holder.Visible = false
+            continue
+        end
+
+        local cf = root.CFrame
+        local topOff = 1.8 + Esp.Table.Boxes["Bounding Box"].BoxY
+        local botOff = -3
+        local topWorld = (cf * CFrame.new(0, topOff, 0)).Position
+        local botWorld = (cf * CFrame.new(0, botOff, 0)).Position
+
+        local topVp, topOn = Camera:WorldToViewportPoint(topWorld)
+        local botVp, botOn = Camera:WorldToViewportPoint(botWorld)
+
+        if not (topOn or botOn) or topVp.Z <= 0 then
+            obj.Holder.Visible = false
+            continue
+        end
+
+        local H = math.abs(botVp.Y - topVp.Y)
+        local W = H * 0.6 + Esp.Table.Boxes["Bounding Box"].BoxX
+
+        W = math.floor(W)
+        if W % 2 ~= 0 then W = W + 1 end
+        H = math.floor(H)
+        if H % 2 ~= 0 then H = H + 1 end
+
+        if W < 4 or H < 4 then
+            obj.Holder.Visible = false
+            continue
+        end
+
+        local midX = math.floor(topVp.X)
+        local midY = math.floor((topVp.Y + botVp.Y) * 0.5)
+        local posX = midX - math.floor(W * 0.5)
+        local posY = midY - math.floor(H * 0.5)
+
+        obj.Holder.Position = UDim2.new(0, posX, 0, posY)
+        obj.Holder.Size = UDim2.new(0, W, 0, H)
+        obj.Holder.Visible = true
+
+        local boxesCfg = Esp.Table.Boxes
+        local boxVisible = boxesCfg.Enabled
+
+        obj.Box.Visible = boxVisible
+        obj.BoxOutline.Visible = boxVisible
+        obj.BoxInner.Visible = boxVisible
+
+        if boxVisible then
+            obj.BoxGrad.Color = ColorSequence.new(boxesCfg.Gradients.Top, boxesCfg.Gradients.Bot)
+        end
+
+        if boxesCfg["Box Glow"].Enabled and boxVisible then
+            local scale = math.clamp(math.min(W, H) / 120, 0.08, 0.3)
+            local pad = math.max(2, math.round(20 * scale))
+            obj.Glow.SliceScale = pad / 20
+            obj.Glow.Size = UDim2.new(0, W + pad * 2, 0, H + pad * 2)
+            obj.GlowGrad.Color = ColorSequence.new(boxesCfg["Box Glow"].Top, boxesCfg["Box Glow"].Bot)
+            obj.GlowGrad.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, boxesCfg["Box Glow"].Transparency[1]),
+                NumberSequenceKeypoint.new(1, boxesCfg["Box Glow"].Transparency[2])
+            })
+            obj.Glow.Visible = true
+        else
+            obj.Glow.Visible = false
+        end
+
+        if boxesCfg.Filled.Enabled and boxVisible then
+            obj.Filled.Visible = true
+            obj.FilledGrad.Color = ColorSequence.new(boxesCfg.Filled.Top, boxesCfg.Filled.Bot)
+            obj.FilledGrad.Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, boxesCfg.Filled.Transparency[1]),
+                NumberSequenceKeypoint.new(1, boxesCfg.Filled.Transparency[2])
+            })
+        else
+            obj.Filled.Visible = false
+        end
+
+        if Esp.Table.Bars["Health Bar"].Enabled then
+            obj.HealthOutline.Position = UDim2.new(0, -6, 0, -1)
+            obj.HealthOutline.Size = UDim2.new(0, 4, 0, H + 2)
+            obj.HealthBg.Size = UDim2.new(0, 2, 0, H)
+            local maxHp = hum.MaxHealth
+            local curHp = math.clamp(hum.Health, 0, maxHp)
+            local ratio = maxHp > 0 and (curHp / maxHp) or 0
+            obj.HealthBar.Size = UDim2.new(1, 0, ratio, 0)
+            obj.HealthBar.BackgroundColor3 = Esp.Table.Bars["Health Bar"].Color
+            obj.HealthOutline.Visible = true
+        else
+            obj.HealthOutline.Visible = false
+        end
+
+        local textCfg = Esp.Table.Texts
+
+        if textCfg.Name.Enabled then
+            obj.NameLabel.Text = player.DisplayName or player.Name
+            obj.NameLabel.TextColor3 = textCfg.Name.Color
+            obj.NameLabel.Visible = true
+        else
+            obj.NameLabel.Visible = false
+        end
+
+        local nextBottomOffset = 3
+
+        if textCfg.Distance.Enabled then
+            obj.DistanceLabel.Position = UDim2.new(0.5, 0, 1, nextBottomOffset)
+            obj.DistanceLabel.Text = tostring(math.floor(dist)) .. " ST"
+            obj.DistanceLabel.TextColor3 = textCfg.Distance.Color
+            obj.DistanceLabel.Visible = true
+            nextBottomOffset = nextBottomOffset + 10
+        else
+            obj.DistanceLabel.Visible = false
+        end
+
+        if textCfg.Weapon.Enabled then
+            local tool = char:FindFirstChildOfClass("Tool")
+            obj.WeaponLabel.Position = UDim2.new(0.5, 0, 1, nextBottomOffset)
+            obj.WeaponLabel.Text = tool and tool.Name or "None"
+            obj.WeaponLabel.TextColor3 = textCfg.Weapon.Color
+            obj.WeaponLabel.Visible = true
+        else
+            obj.WeaponLabel.Visible = false
+        end
+
+        if textCfg.State.Enabled then
+            obj.StateLabel.Text = hum:GetState().Name
+            obj.StateLabel.TextColor3 = textCfg.State.Color
+            obj.StateLabel.Visible = true
+        else
+            obj.StateLabel.Visible = false
+        end
+    end
 end
 
-function Syrniki:Unload()
-    self.Loaded = false
-    if self.PreRender then
-        self.PreRender:Disconnect()
-        self.PreRender = nil
-    end
-    for Target in pairs(self.Cache) do
-        self:RemoveTarget(Target)
-    end
-    for _, conn in pairs(self.Threads) do
-        if typeof(conn) == "thread" then
-            pcall(task.cancel, conn)
-        elseif conn.Disconnect then
-            conn:Disconnect()
+function Esp:Load()
+    if Connections.Render then return end
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer then
+            createEspBox(player)
         end
     end
-    Clear(self.Threads)
-    if self.Holder then
-        self.Holder:Destroy()
-        self.Holder = nil
-    end
-    for _, vp in pairs(ViewportCache) do
-        if vp then vp:Destroy() end
-    end
-    Clear(ViewportCache)
-    Clear(self.Cache)
+
+    Connections.PlayerAdded = Players.PlayerAdded:Connect(function(player)
+        createEspBox(player)
+    end)
+
+    Connections.PlayerRemoving = Players.PlayerRemoving:Connect(function(player)
+        destroyPlayerEsp(player)
+    end)
+
+    Connections.Render = RunService.RenderStepped:Connect(updateEsp)
 end
 
-return Syrniki
+function Esp:Unload()
+    for key, conn in pairs(Connections) do
+        conn:Disconnect()
+        Connections[key] = nil
+    end
+
+    for player in pairs(Cache) do
+        destroyPlayerEsp(player)
+    end
+
+    if ScreenGui then
+        ScreenGui:Destroy()
+    end
+end
+
+return Esp
