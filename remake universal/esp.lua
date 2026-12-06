@@ -16,7 +16,7 @@ local HTTP_REQUEST = request or (syn and syn.request) or (http and http.request)
 local WorldToViewportPoint = Camera.WorldToViewportPoint
 local NewVector3, NewVector2, Dim, Dim2, DimOffset = Vector3.new, Vector2.new, UDim.new, UDim2.new, UDim2.fromOffset
 local NumSeq, NumKey = NumberSequence.new, NumberSequenceKeypoint.new
-local Format, Clear, Floor, Clamp, Abs, Tan, Rad, Huge, Remove = string.format, table.clear, math.floor, math.clamp, math.abs, math.tan, math.rad, math.huge, table.remove
+local Format, Clear, Floor, Clamp, Abs, Tan, Rad, Huge = string.format, table.clear, math.floor, math.clamp, math.abs, math.tan, math.rad, math.huge
 local osClock = os.clock
 
 local ZeroVector3 = NewVector3(0, 0, 0)
@@ -105,9 +105,8 @@ local function BuildWeaponViewport(tool)
     local maxDim = math.max(size.X, size.Y, size.Z)
     local camDir = (size.Z == maxDim and NewVector3(1.15, 0.35, 0.45) or NewVector3(0.45, 0.35, 1.15)).Unit
 
-    local fov = 30
     local cam = Instance.new("Camera")
-    cam.FieldOfView = fov
+    cam.FieldOfView = 30
     cam.CFrame = CFrame.lookAt(camDir * 0.6, ZeroVector3)
     cam.Parent = vp
     vp.CurrentCamera = cam
@@ -134,9 +133,7 @@ getgenv().Syrniki = {
     Cache = {},
     Holder = nil,
     Threads = {},
-    Connections = {},
     PreRender = nil,
-    PostRender = nil,
     LastRenderTime = 0,
     Table = {
         Enabled = false,
@@ -241,7 +238,6 @@ do
         return fontResult
     end
 
-    Syrniki.Tahoma = RegisterFont("FS_Tahoma", "fs-tahoma-8px.ttf", "https://github.com/i77lhm/storage/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf")
     Syrniki.SmallestPixel = RegisterFont("SmallestPixel", "smallest_pixel-7.ttf", "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
 
     if not Syrniki.SmallestPixel then
@@ -251,7 +247,6 @@ do
     end
 
     Syrniki.SmallestPixel = Syrniki.SmallestPixel or Font.fromEnum(Enum.Font.Code)
-    Syrniki.Tahoma = Syrniki.Tahoma or Syrniki.SmallestPixel
 end
 
 function Syrniki:CreateObjects(className, props)
@@ -263,6 +258,7 @@ function Syrniki:CreateObjects(className, props)
 end
 
 local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
+    local isCenter = (xAlign == nil or xAlign == Enum.TextXAlignment.Center)
     local lbl = Syrniki:CreateObjects("TextLabel", {
         Parent = parent,
         FontFace = font,
@@ -275,7 +271,8 @@ local function CreatePixelLabel(parent, font, size, order, text, color, xAlign)
         Visible = false,
         BackgroundTransparency = 1,
         ZIndex = 5,
-        AutomaticSize = Enum.AutomaticSize.XY,
+        Size = isCenter and Dim2(1, 0, 0, size) or Dim2(0, 0, 0, size),
+        AutomaticSize = isCenter and Enum.AutomaticSize.None or Enum.AutomaticSize.X,
         TextStrokeTransparency = 0,
         TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
     })
@@ -287,7 +284,7 @@ function Syrniki:CreateHolder()
     self.Holder = self:CreateObjects("ScreenGui", {
         Name = "\n",
         Parent = GetGuiParent(),
-        ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets,
+        ScreenInsets = Enum.ScreenInsets.None,
         ZIndexBehavior = Enum.ZIndexBehavior.Global,
         ResetOnSpawn = false,
         DisplayOrder = 10,
@@ -312,14 +309,13 @@ function Syrniki:InitEsp(Data)
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
         AnchorPoint = NewVector2(0, 1),
-        Position = Dim2(0, -2, 0, -5),
-        Size = Dim2(1, 4, 0, 0),
+        Position = Dim2(0, 0, 0, -3),
+        Size = Dim2(1, 0, 0, 0),
         BorderSizePixel = 0,
     })
     self:CreateObjects("UIListLayout", {
         Parent = Objects["TopHolder"],
         VerticalAlignment = Enum.VerticalAlignment.Bottom,
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
         Padding = Dim(0, 1),
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
@@ -328,29 +324,28 @@ function Syrniki:InitEsp(Data)
         Parent = Objects["TargetHolder"],
         AutomaticSize = Enum.AutomaticSize.Y,
         BackgroundTransparency = 1,
-        Position = Dim2(0, -2, 1, 3),
-        Size = Dim2(1, 4, 0, 0),
+        Position = Dim2(0, 0, 1, 3),
+        Size = Dim2(1, 0, 0, 0),
         BorderSizePixel = 0,
     })
     self:CreateObjects("UIListLayout", {
         Parent = Objects["BottomHolder"],
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
         Padding = Dim(0, 1),
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
     Objects["RightHolder"] = self:CreateObjects("Frame", {
         Parent = Objects["TargetHolder"],
-        AutomaticSize = Enum.AutomaticSize.X,
+        AutomaticSize = Enum.AutomaticSize.XY,
         BackgroundTransparency = 1,
-        Position = Dim2(1, 5, 0, -2),
-        Size = Dim2(0, 0, 1, 4),
+        Position = Dim2(1, 5, 0, -1),
+        Size = Dim2(0, 0, 1, 0),
         BorderSizePixel = 0,
     })
     self:CreateObjects("UIListLayout", {
         Parent = Objects["RightHolder"],
         HorizontalAlignment = Enum.HorizontalAlignment.Left,
-        Padding = Dim(0, 0),
+        Padding = Dim(0, 1),
         SortOrder = Enum.SortOrder.LayoutOrder,
     })
 
@@ -455,20 +450,33 @@ function Syrniki:InitEsp(Data)
         Color = ColorSequence.new(Table.Bars["Health Bar"].Color),
     })
 
-    Objects["HealthBarText"] = CreatePixelLabel(Objects["HealthBarOutline"], Syrniki.SmallestPixel, 8, 1, "")
-    Objects["HealthBarText"].ZIndex = 10
-    Objects["HealthBarText"].AnchorPoint = NewVector2(0.5, 0.5)
-    Objects["HealthBarText"].Position = Dim2(0.5, 0, 1, 0)
+    Objects["HealthBarText"] = self:CreateObjects("TextLabel", {
+        Parent = Objects["HealthBarOutline"],
+        FontFace = Syrniki.SmallestPixel,
+        TextSize = 10,
+        ZIndex = 10,
+        TextColor3 = Color3.fromRGB(255, 255, 255),
+        Text = "",
+        TextXAlignment = Enum.TextXAlignment.Center,
+        BorderSizePixel = 0,
+        Visible = false,
+        BackgroundTransparency = 1,
+        AutomaticSize = Enum.AutomaticSize.XY,
+        AnchorPoint = NewVector2(0.5, 0.5),
+        Position = Dim2(0.5, 0, 1, 0),
+        TextStrokeTransparency = 0,
+        TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
+    })
 
-    Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 9, 2, "", Table.Texts.Name.Color)
-    Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 8, 2, "", Table.Texts.Distance.Color)
-    Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 8, 3, "none", Table.Texts.Weapon.Color)
+    Objects["TargetName"] = CreatePixelLabel(Objects["TopHolder"], Syrniki.SmallestPixel, 10, 2, "", Table.Texts.Name.Color)
+    Objects["Distance"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 1, "", Table.Texts.Distance.Color)
+    Objects["Weapon"] = CreatePixelLabel(Objects["BottomHolder"], Syrniki.SmallestPixel, 10, 2, "none", Table.Texts.Weapon.Color)
 
-    Objects["StateFlag"] = CreatePixelLabel(Objects["RightHolder"], Syrniki.SmallestPixel, 8, 1, "Standing", Table.Texts.State.Color, Enum.TextXAlignment.Left)
+    Objects["StateFlag"] = CreatePixelLabel(Objects["RightHolder"], Syrniki.SmallestPixel, 10, 1, "Standing", Table.Texts.State.Color, Enum.TextXAlignment.Left)
 
     Objects["WeaponIcon"] = self:CreateObjects("Frame", {
         Parent = Objects["BottomHolder"],
-        LayoutOrder = 4,
+        LayoutOrder = 3,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         Visible = false,
@@ -634,7 +642,11 @@ function Syrniki:Update(Target, Data)
         return self:HideTarget(Data)
     end
 
-    W, H, X, Y = Floor(W), Floor(H), Floor(X), Floor(Y)
+    W = Floor(W + 0.5)
+    H = Floor(H + 0.5)
+    X = Floor(X + 0.5)
+    Y = Floor(Y + 0.5)
+
     SetProp(Objects.TargetHolder, "Visible", true)
 
     if Changed(Data, "Pos", X * 100000 + Y) then
