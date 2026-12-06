@@ -35,10 +35,6 @@ local cachedFocalLength = 0
 local viewPortY = 0
 local viewportCache = {}
 
---------------------------------------------------------------------------------
--- helpers
---------------------------------------------------------------------------------
-
 local function set(obj, prop, value)
 	if obj[prop] ~= value then
 		obj[prop] = value
@@ -123,6 +119,7 @@ local function buildWeaponViewport(tool)
 			if include then table.insert(visualParts, desc) end
 		end
 	end
+
 	if #visualParts == 0 then
 		for _, desc in ipairs(tool:GetDescendants()) do
 			if desc:IsA("BasePart") and desc.Transparency < 0.9 and desc.Size.Magnitude >= 0.05 then
@@ -130,6 +127,7 @@ local function buildWeaponViewport(tool)
 			end
 		end
 	end
+
 	if #visualParts == 0 then return nil end
 
 	local vp = Instance.new("ViewportFrame")
@@ -153,17 +151,18 @@ local function buildWeaponViewport(tool)
 		cp.Parent = model
 		table.insert(clonedParts, cp)
 	end
-	model.Parent = vp
 
+	model.Parent = vp
 	local centerCf = model:GetBoundingBox()
 	for _, cp in ipairs(clonedParts) do
 		cp.CFrame = centerCf:Inverse() * cp.CFrame
 	end
+
 	local _, size = model:GetBoundingBox()
 	local sx, sy, sz = size.X, size.Y, size.Z
 	local maxDim = math.max(sx, sy, sz)
-
 	local camDir
+
 	if sz == maxDim then
 		camDir = newVector3(1.15, 0.35, 0.45).Unit
 	elseif sx == maxDim then
@@ -183,6 +182,7 @@ local function buildWeaponViewport(tool)
 		newVector3(hx, hy, -hz), newVector3(-hx, hy, -hz),
 		newVector3(hx, -hy, -hz), newVector3(-hx, -hy, -hz),
 	}
+
 	local maxDist = 0.5
 	for _, pt in ipairs(corners) do
 		local pCam = camRot:PointToObjectSpace(pt)
@@ -197,6 +197,7 @@ local function buildWeaponViewport(tool)
 	cam.CFrame = CFrame.lookAt(camDir * maxDist, zeroVector3)
 	cam.Parent = vp
 	vp.CurrentCamera = cam
+
 	return vp
 end
 
@@ -266,28 +267,55 @@ local Arbuzi = {
 		},
 	},
 }
+
 local config = Arbuzi.Table
 
 do
-	local ok, font = pcall(function()
-		local id = "smallest_pixel-7.ttf"
-		if isfile(id) and #readfile(id) < 1000 then delfile(id) end
-		if not isfile(id) then
-			local res = HTTP_REQUEST({
-				Url = "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf",
-				Method = "GET",
-			})
-			writefile(id, res.Body)
+	local loadedFont = nil
+	pcall(function()
+		local ttf = "smallest_pixel-7.ttf"
+		local fontJson = "SmallestPixel.font"
+
+		if isfile and writefile and readfile and getcustomasset then
+			if isfile(ttf) and #readfile(ttf) < 1000 then
+				if delfile then delfile(ttf) end
+			end
+
+			if not isfile(ttf) and HTTP_REQUEST then
+				local res = HTTP_REQUEST({
+					Url = "https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf",
+					Method = "GET",
+				})
+				if res and res.Body and #res.Body > 500 then
+					writefile(ttf, res.Body)
+				end
+			end
+
+			if isfile(ttf) then
+				local schema = httpService:JSONEncode({
+					name = "SmallestPixel",
+					faces = {
+						{
+							name = "Regular",
+							weight = 400,
+							style = "normal",
+							assetId = getcustomasset(ttf)
+						}
+					}
+				})
+				writefile(fontJson, schema)
+				loadedFont = Font.new(getcustomasset(fontJson), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+			end
 		end
-		if not isfile("SmallestPixel.font") then
-			writefile("SmallestPixel.font", httpService:JSONEncode({
-				name = "SmallestPixel",
-				faces = {{ name = "Normal", weight = 400, style = "Normal", assetId = getcustomasset(id) }},
-			}))
-		end
-		return Font.new(getcustomasset("SmallestPixel.font"), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
 	end)
-	Arbuzi.Font = ok and font or Font.fromEnum(Enum.Font.Code)
+
+	if not loadedFont then
+		pcall(function()
+			loadedFont = Font.fromId(12187377099, Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+		end)
+	end
+
+	Arbuzi.Font = loadedFont or Font.fromEnum(Enum.Font.Code)
 end
 
 local function create(class, props)
@@ -302,7 +330,7 @@ local function createLabel(parent, order, text)
 	local label = create("TextLabel", {
 		Parent = parent,
 		FontFace = Arbuzi.Font,
-		TextSize = 9,
+		TextSize = 8,
 		LayoutOrder = order,
 		TextColor3 = Color3.fromRGB(255, 255, 255),
 		Text = text or "",
@@ -311,8 +339,9 @@ local function createLabel(parent, order, text)
 		BackgroundTransparency = 1,
 		ZIndex = 5,
 		AutomaticSize = Enum.AutomaticSize.XY,
+		TextStrokeTransparency = 0,
+		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
 	})
-	create("UIStroke", { Parent = label, Color = Color3.fromRGB(0, 0, 0), LineJoinMode = Enum.LineJoinMode.Miter })
 	return label
 end
 
@@ -366,48 +395,48 @@ function Arbuzi:InitEsp(data)
 	o.BoxGlow = create("ImageLabel", {
 		Parent = o.TargetHolder, Image = "rbxassetid://110204605000367",
 		ScaleType = Enum.ScaleType.Slice, SliceCenter = Rect.new(newVector2(21, 21), newVector2(79, 79)),
-		AutomaticSize = Enum.AutomaticSize.XY, ImageTransparency = 0.65,
-		ResampleMode = Enum.ResamplerMode.Pixelated, BackgroundTransparency = 1,
-		Position = newUDim2(0, -21, 0, -21), Size = newUDim2(0, 0, 0, 0), BorderSizePixel = 0,
+		ImageTransparency = 0.65, ResampleMode = Enum.ResamplerMode.Pixelated, BackgroundTransparency = 1,
+		Position = newUDim2(0, -21, 0, -21), Size = newUDim2(1, 42, 1, 42), BorderSizePixel = 0,
 	})
 	o.BoxGlowGradient = create("UIGradient", {
 		Parent = o.BoxGlow, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(0, 0, 0)),
 		Transparency = numSeq({ numKey(0, 0), numKey(1, 0) }),
 	})
-	create("UIPadding", {
-		Parent = o.BoxGlow, PaddingTop = newUDim(0, 21), PaddingBottom = newUDim(0, 20),
-		PaddingLeft = newUDim(0, 21), PaddingRight = newUDim(0, 20),
-	})
-	o.BoxOutlineHolder = create("Frame", {
-		Parent = o.BoxGlow, Visible = false, BackgroundTransparency = 1,
-		Size = newUDim2(0, 0, 0, 0), BorderSizePixel = 0,
-	})
-	create("UIStroke", { Parent = o.BoxOutlineHolder, Thickness = 3, LineJoinMode = Enum.LineJoinMode.Miter })
-	o.BoxInlineHolder = create("Frame", {
-		Parent = o.BoxGlow, Visible = false, BackgroundTransparency = 1,
-		Position = newUDim2(0, -1, 0, -1), Size = newUDim2(0, 0, 0, 0), BorderSizePixel = 0,
-	})
-	local inline = create("UIStroke", {
-		Parent = o.BoxInlineHolder, Color = Color3.fromRGB(255, 255, 255), LineJoinMode = Enum.LineJoinMode.Miter,
-	})
-	o.BoxInlineGradient = create("UIGradient", {
-		Parent = inline, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
-	})
+
 	o.BoxFill = create("Frame", {
-		Parent = o.BoxGlow, Visible = false, BackgroundTransparency = 0,
-		Size = newUDim2(0, 0, 0, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		Parent = o.TargetHolder, Visible = false, BackgroundTransparency = 0,
+		Position = newUDim2(0, 0, 0, 0), Size = newUDim2(1, 0, 1, 0),
+		BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
 	})
 	o.BoxFillGradient = create("UIGradient", {
 		Parent = o.BoxFill, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
 		Transparency = numSeq({ numKey(0, 1), numKey(1, 1) }),
 	})
 
+	o.BoxOutlineHolder = create("Frame", {
+		Parent = o.TargetHolder, Visible = false, BackgroundTransparency = 1,
+		Position = newUDim2(0, 0, 0, 0), Size = newUDim2(1, 0, 1, 0), BorderSizePixel = 0,
+	})
+	create("UIStroke", { Parent = o.BoxOutlineHolder, Thickness = 3, LineJoinMode = Enum.LineJoinMode.Miter })
+
+	o.BoxInlineHolder = create("Frame", {
+		Parent = o.TargetHolder, Visible = false, BackgroundTransparency = 1,
+		Position = newUDim2(0, -1, 0, -1), Size = newUDim2(1, 2, 1, 2), BorderSizePixel = 0,
+	})
+	local inline = create("UIStroke", {
+		Parent = o.BoxInlineHolder, Color = Color3.fromRGB(255, 255, 255), LineJoinMode = Enum.LineJoinMode.Miter, Thickness = 1,
+	})
+	o.BoxInlineGradient = create("UIGradient", {
+		Parent = inline, Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255)),
+	})
+
 	o.HealthBarOutline = create("Frame", {
 		Parent = o.TargetHolder, ZIndex = 5, Visible = false,
-		AnchorPoint = newVector2(1, 0), Position = newUDim2(0, -5, 0, 0),
-		Size = newUDim2(0, 2, 1, 0), BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		AnchorPoint = newVector2(1, 0), Position = newUDim2(0, -6, 0, -1),
+		Size = newUDim2(0, 2, 1, 2), BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(0, 0, 0),
 	})
-	create("UIStroke", { Parent = o.HealthBarOutline, Thickness = 1, LineJoinMode = Enum.LineJoinMode.Miter })
+	create("UIStroke", { Parent = o.HealthBarOutline, Thickness = 1, LineJoinMode = Enum.LineJoinMode.Miter, Color = Color3.fromRGB(0, 0, 0) })
+
 	o.HealthBar = create("Frame", {
 		Parent = o.HealthBarOutline, ZIndex = 6, AnchorPoint = newVector2(0, 1),
 		Position = newUDim2(0, 0, 1, 0), Size = newUDim2(1, 0, 1, 0), BorderSizePixel = 0,
@@ -416,14 +445,16 @@ function Arbuzi:InitEsp(data)
 	o.HealthBarGradient = create("UIGradient", {
 		Parent = o.HealthBar, Rotation = 90, Color = ColorSequence.new(config.Bars["Health Bar"].Color),
 	})
+
 	o.HealthBarText = create("TextLabel", {
-		Parent = o.HealthBarOutline, FontFace = Arbuzi.Font, TextSize = 9, ZIndex = 10,
+		Parent = o.HealthBarOutline, FontFace = Arbuzi.Font, TextSize = 8, ZIndex = 10,
 		TextColor3 = Color3.fromRGB(255, 255, 255), Text = "",
 		AnchorPoint = newVector2(0.5, 0.5), Position = newUDim2(0.5, 0, 1, 0),
 		BorderSizePixel = 0, Visible = false, BackgroundTransparency = 1,
 		AutomaticSize = Enum.AutomaticSize.XY,
+		TextStrokeTransparency = 0,
+		TextStrokeColor3 = Color3.fromRGB(0, 0, 0),
 	})
-	create("UIStroke", { Parent = o.HealthBarText, Color = Color3.fromRGB(0, 0, 0), LineJoinMode = Enum.LineJoinMode.Miter })
 
 	o.TargetName = createLabel(o.TopHolder, 2)
 	o.Distance = createLabel(o.BottomHolder, 2)
@@ -495,6 +526,7 @@ function Arbuzi:AddTarget(character)
 		WeaponDirty = true,
 		IconWeapon = nil,
 	}
+
 	self:InitEsp(data)
 	self.Cache[character] = data
 
@@ -525,7 +557,6 @@ function Arbuzi:Update(character, data)
 	local boxes, texts = config.Boxes, config.Texts
 
 	if not character.Parent then return self:HideTarget(data) end
-
 	if config.TeamCheck and data.Player and LOCAL_PLAYER.Team and data.Player.Team == LOCAL_PLAYER.Team then
 		return self:HideTarget(data)
 	end
@@ -539,11 +570,13 @@ function Arbuzi:Update(character, data)
 			or character:FindFirstChild("Head")
 		data.RootPart = root
 	end
+
 	local humanoid = data.Humanoid
 	if not humanoid or not humanoid.Parent then
 		humanoid = character:FindFirstChildOfClass("Humanoid")
 		data.Humanoid = humanoid
 	end
+
 	if not root or not humanoid or humanoid.Health <= 0 then return self:HideTarget(data) end
 
 	local dist = (cameraPosition - root.Position).Magnitude
@@ -551,18 +584,17 @@ function Arbuzi:Update(character, data)
 
 	local w, h, x, y, onScreen = self:CalculateBox(data)
 	if not onScreen or not w then return self:HideTarget(data) end
-	w, h, x, y = mathFloor(w), mathFloor(h), mathFloor(x), mathFloor(y)
 
+	w, h, x, y = mathFloor(w), mathFloor(h), mathFloor(x), mathFloor(y)
 	set(o.TargetHolder, "Visible", true)
+
 	if changed(data, "Pos", x * 100000 + y) then
 		o.TargetHolder.Position = udim2FromOffset(x, y)
 	end
+
 	if changed(data, "Size", w * 100000 + h) then
 		o.TargetHolder.Size = udim2FromOffset(w, h)
-		o.BoxGlow.Size = udim2FromOffset(w, h)
-		o.BoxOutlineHolder.Size = udim2FromOffset(w, h)
-		o.BoxInlineHolder.Size = udim2FromOffset(w + 2, h + 2)
-		o.BoxFill.Size = udim2FromOffset(w, h)
+		o.BoxGlow.Size = udim2FromOffset(w + 42, h + 42)
 	end
 
 	if boxes.Enabled then
@@ -575,6 +607,7 @@ function Arbuzi:Update(character, data)
 			local c, d = changed(data, "GlowT1", t1), changed(data, "GlowT2", t2)
 			if c or d then o.BoxGlowGradient.Transparency = numSeq({ numKey(0, t1), numKey(1, t2) }) end
 		end
+
 		set(o.BoxOutlineHolder, "Visible", true)
 		set(o.BoxInlineHolder, "Visible", true)
 		local a, b = changed(data, "GradTop", boxes.Gradients.Top), changed(data, "GradBot", boxes.Gradients.Bot)
@@ -646,12 +679,13 @@ function Arbuzi:Update(character, data)
 		data.CurrentWeapon, data.ToolInstance = resolveEquippedWeapon(character)
 		data.WeaponDirty = false
 	end
+
 	local weapon, tool = data.CurrentWeapon, data.ToolInstance
 	local hasWeapon = weapon ~= "none"
 	local iconCfg = texts.WeaponIcon
 	local showIcon = iconCfg.Enabled and hasWeapon
-
 	local showText = texts.Weapon.Enabled and hasWeapon and not showIcon
+
 	set(o.Weapon, "Visible", showText)
 	if showText then
 		if changed(data, "Weapon", weapon) then o.Weapon.Text = weapon end
@@ -699,6 +733,7 @@ function Arbuzi:Load()
 			player.CharacterRemoving:Connect(function(char) self:RemoveTarget(char) end),
 		}
 	end
+
 	for _, player in ipairs(playersService:GetPlayers()) do bindPlayer(player) end
 
 	self.Threads.PlayerAdded = playersService.PlayerAdded:Connect(bindPlayer)
