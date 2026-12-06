@@ -122,51 +122,46 @@ Esp.Table = {
     }
 }
 
-local PixelFont
-local fontTtf = "smallest_pixel-7.ttf"
-local fontJson = "smallest_pixel-7.font"
-
-if writefile and readfile and isfile and getcustomasset then
-    if not isfile(fontTtf) then
-        local s, data = pcall(function()
-            return game:HttpGet("https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
-        end)
-        if s and data and #data > 0 then
-            writefile(fontTtf, data)
+local function resolveFont()
+    local font
+    pcall(function()
+        if writefile and readfile and isfile and getcustomasset then
+            local ttf = "smallest_pixel-7.ttf"
+            local json = "smallest_pixel-7.font"
+            if not isfile(ttf) or (#readfile(ttf) == 0) then
+                local s, data = pcall(function()
+                    return game:HttpGet("https://raw.githubusercontent.com/i77lhm/storage/main/fonts/smallest_pixel-7.ttf")
+                end)
+                if s and data and #data > 0 then
+                    writefile(ttf, data)
+                end
+            end
+            if isfile(ttf) then
+                local cfg = HttpService:JSONEncode({
+                    name = "SmallestPixel",
+                    faces = {
+                        {
+                            name = "Regular",
+                            weight = 400,
+                            style = "normal",
+                            assetId = getcustomasset(ttf)
+                        }
+                    }
+                })
+                writefile(json, cfg)
+                font = Font.new(getcustomasset(json))
+            end
         end
-    end
-
-    if not isfile(fontJson) then
-        local cfg = HttpService:JSONEncode({
-            name = "SmallestPixel",
-            faces = {
-                {
-                    name = "Regular",
-                    weight = 400,
-                    style = "normal",
-                    assetId = getcustomasset(fontTtf)
-                }
-            }
-        })
-        writefile(fontJson, cfg)
-    end
-
-    local s, loaded = pcall(function()
-        return Font.new(getcustomasset(fontJson))
     end)
-    if s and loaded then
-        PixelFont = loaded
+    if not font then
+        pcall(function()
+            font = Font.fromId(12187377099)
+        end)
     end
+    return font
 end
 
-if not PixelFont then
-    local s, fallback = pcall(function()
-        return Font.fromId(12187377099)
-    end)
-    if s and fallback then
-        PixelFont = fallback
-    end
-end
+local PixelFont = resolveFont()
 
 local function getContainer()
     local ok, res = pcall(function()
@@ -180,15 +175,21 @@ local function getContainer()
     return LocalPlayer:WaitForChild("PlayerGui")
 end
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SyrnikiEsp"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.DisplayOrder = 999999
-ScreenGui.Parent = getContainer()
-
+local ScreenGui
 local Cache = {}
 local Connections = {}
 local lastFrameTime = 0
+
+local function ensureGui()
+    if not ScreenGui or not ScreenGui.Parent then
+        ScreenGui = Instance.new("ScreenGui")
+        ScreenGui.Name = "SyrnikiEsp"
+        ScreenGui.ResetOnSpawn = false
+        ScreenGui.DisplayOrder = 999999
+        ScreenGui.Parent = getContainer()
+    end
+    return ScreenGui
+end
 
 local R15_JOINTS = {
     {"Head", "UpperTorso"},
@@ -232,7 +233,7 @@ local function applyLabelStyle(label)
     else
         label.Font = Enum.Font.Code
     end
-    label.TextSize = 9
+    label.TextSize = 10
     label.TextStrokeTransparency = 0
     label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
     label.BackgroundTransparency = 1
@@ -245,8 +246,10 @@ local function drawLine(frame, p1, p2, color, thickness)
     local diff = p2 - p1
     local len = diff.Magnitude
     local angle = math.atan2(diff.Y, diff.X)
+    local mid = (p1 + p2) * 0.5
 
-    frame.Position = UDim2.new(0, math.floor(p1.X), 0, math.floor(p1.Y))
+    frame.AnchorPoint = Vector2.new(0.5, 0.5)
+    frame.Position = UDim2.new(0, math.floor(mid.X), 0, math.floor(mid.Y))
     frame.Size = UDim2.new(0, math.floor(len), 0, thickness)
     frame.Rotation = math.deg(angle)
     frame.BackgroundColor3 = color
@@ -260,7 +263,7 @@ local function getBoundingCorners(char, includeAcc)
 
     for _, part in ipairs(char:GetChildren()) do
         if part:IsA("BasePart") then
-            if not includeAcc and part:IsA("Accessory") then
+            if not includeAcc and (part.Name == "Handle" or part.Parent:IsA("Accessory")) then
                 continue
             end
             if part.Name == "HumanoidRootPart" and not includeAcc then
@@ -308,12 +311,14 @@ local function getBoundingCorners(char, includeAcc)
 end
 
 local function createPlayerEsp(player)
+    local gui = ensureGui()
+
     local holder = Instance.new("Frame")
     holder.Name = player.Name
     holder.BackgroundTransparency = 1
     holder.BorderSizePixel = 0
     holder.Visible = false
-    holder.Parent = ScreenGui
+    holder.Parent = gui
 
     local glow = Instance.new("ImageLabel")
     glow.Name = "Glow"
@@ -421,7 +426,7 @@ local function createPlayerEsp(player)
     healthText.Name = "HealthText"
     healthText.AnchorPoint = Vector2.new(1, 0.5)
     healthText.Position = UDim2.new(0, -2, 0, 0)
-    healthText.Size = UDim2.new(0, 25, 0, 9)
+    healthText.Size = UDim2.new(0, 30, 0, 10)
     healthText.ZIndex = 5
     applyLabelStyle(healthText)
     healthText.TextXAlignment = Enum.TextXAlignment.Right
@@ -457,7 +462,7 @@ local function createPlayerEsp(player)
     nameLabel.Name = "NameLabel"
     nameLabel.AnchorPoint = Vector2.new(0.5, 1)
     nameLabel.Position = UDim2.new(0.5, 0, 0, -3)
-    nameLabel.Size = UDim2.new(0, 250, 0, 9)
+    nameLabel.Size = UDim2.new(0, 250, 0, 10)
     nameLabel.ZIndex = 5
     applyLabelStyle(nameLabel)
     nameLabel.Parent = holder
@@ -466,7 +471,7 @@ local function createPlayerEsp(player)
     distLabel.Name = "DistanceLabel"
     distLabel.AnchorPoint = Vector2.new(0.5, 0)
     distLabel.Position = UDim2.new(0.5, 0, 1, 3)
-    distLabel.Size = UDim2.new(0, 250, 0, 9)
+    distLabel.Size = UDim2.new(0, 250, 0, 10)
     distLabel.ZIndex = 5
     applyLabelStyle(distLabel)
     distLabel.Parent = holder
@@ -474,8 +479,8 @@ local function createPlayerEsp(player)
     local weaponLabel = Instance.new("TextLabel")
     weaponLabel.Name = "WeaponLabel"
     weaponLabel.AnchorPoint = Vector2.new(0.5, 0)
-    weaponLabel.Position = UDim2.new(0.5, 0, 1, 13)
-    weaponLabel.Size = UDim2.new(0, 250, 0, 9)
+    weaponLabel.Position = UDim2.new(0.5, 0, 1, 14)
+    weaponLabel.Size = UDim2.new(0, 250, 0, 10)
     weaponLabel.ZIndex = 5
     applyLabelStyle(weaponLabel)
     weaponLabel.Parent = holder
@@ -483,7 +488,7 @@ local function createPlayerEsp(player)
     local weaponIcon = Instance.new("ImageLabel")
     weaponIcon.Name = "WeaponIcon"
     weaponIcon.AnchorPoint = Vector2.new(0.5, 0)
-    weaponIcon.Position = UDim2.new(0.5, 0, 1, 23)
+    weaponIcon.Position = UDim2.new(0.5, 0, 1, 25)
     weaponIcon.Size = UDim2.new(0, 24, 0, 12)
     weaponIcon.BackgroundTransparency = 1
     weaponIcon.BorderSizePixel = 0
@@ -512,7 +517,7 @@ local function createPlayerEsp(player)
     for i = 1, 6 do
         local fl = Instance.new("TextLabel")
         fl.Name = "Flag_" .. tostring(i)
-        fl.Size = UDim2.new(1, 0, 0, 9)
+        fl.Size = UDim2.new(1, 0, 0, 10)
         fl.ZIndex = 5
         applyLabelStyle(fl)
         fl.TextXAlignment = Enum.TextXAlignment.Left
@@ -523,19 +528,17 @@ local function createPlayerEsp(player)
 
     local tracerLine = Instance.new("Frame")
     tracerLine.Name = "Tracer"
-    tracerLine.AnchorPoint = Vector2.new(0, 0.5)
     tracerLine.BorderSizePixel = 0
     tracerLine.ZIndex = 1
     tracerLine.Visible = false
-    tracerLine.Parent = ScreenGui
+    tracerLine.Parent = gui
 
     local lookLine = Instance.new("Frame")
     lookLine.Name = "LookLine"
-    lookLine.AnchorPoint = Vector2.new(0, 0.5)
     lookLine.BorderSizePixel = 0
     lookLine.ZIndex = 2
     lookLine.Visible = false
-    lookLine.Parent = ScreenGui
+    lookLine.Parent = gui
 
     local headDot = Instance.new("Frame")
     headDot.Name = "HeadDot"
@@ -543,7 +546,7 @@ local function createPlayerEsp(player)
     headDot.BorderSizePixel = 0
     headDot.ZIndex = 4
     headDot.Visible = false
-    headDot.Parent = ScreenGui
+    headDot.Parent = gui
 
     local headDotCorner = Instance.new("UICorner")
     headDotCorner.CornerRadius = UDim.new(1, 0)
@@ -563,17 +566,16 @@ local function createPlayerEsp(player)
     offscreenArrow.Image = "rbxassetid://10888371946"
     offscreenArrow.ZIndex = 6
     offscreenArrow.Visible = false
-    offscreenArrow.Parent = ScreenGui
+    offscreenArrow.Parent = gui
 
     local skeletonLines = {}
     for i = 1, 16 do
         local l = Instance.new("Frame")
         l.Name = "Skel_" .. tostring(i)
-        l.AnchorPoint = Vector2.new(0, 0.5)
         l.BorderSizePixel = 0
         l.ZIndex = 2
         l.Visible = false
-        l.Parent = ScreenGui
+        l.Parent = gui
         skeletonLines[i] = l
     end
 
@@ -617,15 +619,17 @@ end
 local function destroyPlayerEsp(player)
     local obj = Cache[player]
     if obj then
-        obj.Holder:Destroy()
-        obj.TracerLine:Destroy()
-        obj.LookLine:Destroy()
-        obj.HeadDot:Destroy()
-        obj.OffscreenArrow:Destroy()
-        obj.ChamHighlight:Destroy()
-        for _, l in ipairs(obj.SkeletonLines) do
-            l:Destroy()
-        end
+        pcall(function()
+            obj.Holder:Destroy()
+            obj.TracerLine:Destroy()
+            obj.LookLine:Destroy()
+            obj.HeadDot:Destroy()
+            obj.OffscreenArrow:Destroy()
+            obj.ChamHighlight:Destroy()
+            for _, l in ipairs(obj.SkeletonLines) do
+                l:Destroy()
+            end
+        end)
         Cache[player] = nil
     end
 end
@@ -670,6 +674,9 @@ local function getWeaponInfo(char)
 end
 
 local function updateEsp()
+    Camera = Workspace.CurrentCamera
+    if not Camera then return end
+
     if Esp.Table.LimitFPS > 0 then
         local now = os.clock()
         if now - lastFrameTime < (1 / Esp.Table.LimitFPS) then
@@ -686,7 +693,7 @@ local function updateEsp()
     end
 
     local screenSize = Camera.ViewportSize
-    local screenCenter = Vector2.new(screenSize.X * 0.5, screenSize.Y * 0.5)
+    local screenCenter = Vector2.new(math.floor(screenSize.X * 0.5), math.floor(screenSize.Y * 0.5))
 
     for _, player in ipairs(Players:GetPlayers()) do
         if player == LocalPlayer then continue end
@@ -833,8 +840,8 @@ local function updateEsp()
         end
 
         if boxesCfg["Box Glow"].Enabled and boxVisible then
-            local scale = math.clamp(math.min(W, H) / 120, 0.08, 0.3)
-            local pad = math.max(2, math.round(20 * scale))
+            local glowScale = math.clamp(math.min(W, H) / 130, 0.1, 0.35)
+            local pad = math.max(2, math.round(20 * glowScale))
             obj.Glow.SliceScale = pad / 20
             obj.Glow.Size = UDim2.new(0, W + pad * 2, 0, H + pad * 2)
             obj.GlowGrad.Color = ColorSequence.new(boxesCfg["Box Glow"].Top, boxesCfg["Box Glow"].Bot)
@@ -923,7 +930,7 @@ local function updateEsp()
             obj.DistanceLabel.Text = tostring(math.floor(dist)) .. " ST"
             obj.DistanceLabel.TextColor3 = textCfg.Distance.Color
             obj.DistanceLabel.Visible = true
-            bottomY = bottomY + 10
+            bottomY = bottomY + 11
         else
             obj.DistanceLabel.Visible = false
         end
@@ -935,7 +942,7 @@ local function updateEsp()
             obj.WeaponLabel.Text = toolName
             obj.WeaponLabel.TextColor3 = textCfg.Weapon.Color
             obj.WeaponLabel.Visible = true
-            bottomY = bottomY + 10
+            bottomY = bottomY + 11
         else
             obj.WeaponLabel.Visible = false
         end
@@ -1100,6 +1107,8 @@ local function updateEsp()
 end
 
 function Esp:Load()
+    ensureGui()
+
     if Connections.Render then return end
 
     for _, player in ipairs(Players:GetPlayers()) do
@@ -1121,7 +1130,9 @@ end
 
 function Esp:Unload()
     for key, conn in pairs(Connections) do
-        conn:Disconnect()
+        pcall(function()
+            conn:Disconnect()
+        end)
         Connections[key] = nil
     end
 
@@ -1130,7 +1141,10 @@ function Esp:Unload()
     end
 
     if ScreenGui then
-        ScreenGui:Destroy()
+        pcall(function()
+            ScreenGui:Destroy()
+        end)
+        ScreenGui = nil
     end
 end
 
