@@ -204,12 +204,12 @@ do --// UI Source
 
             Library.Font = CustomFont:New("Monaco", 400, "Regular", {
                 Id = "Monaco",
-                Url = "https://github.com/sametexe001/luas/blob/refs/heads/main/fonts/Monaco.ttf"
+                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/Monaco.ttf"
             })
 
             Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
                 Id = "idk",
-                Url = "https://github.com/sametexe001/luas/blob/refs/heads/main/fonts/fs-tahoma-8px.ttf"
+                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf"
             })
         end
 
