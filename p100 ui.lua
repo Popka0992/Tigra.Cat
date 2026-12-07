@@ -204,7 +204,7 @@ do --// UI Source
 
             Library.Font = CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
                 Id = "WindowsXPTAHOMA",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/windows-xp-tahoma.ttf"
+                Url = "https://github.com/Popka0992/sourse/blob/main/XYZKonpyutaALTFixed-Regular.ttf"
             })
 
             Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 400, "Regular", {
