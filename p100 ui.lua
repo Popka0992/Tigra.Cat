@@ -181,7 +181,9 @@ do --// UI Source
 
         Library.Theme = Themes.Preset
 
+        -- Custom Font
 local CustomFont = {}
+
 function CustomFont:New(Name, Weight, Style, Data)
     local AssetsFolder = Library.Directory .. Library.Folders.Assets
 
@@ -193,36 +195,22 @@ function CustomFont:New(Name, Weight, Style, Data)
     local FontPath = AssetsFolder .. "/" .. Name .. ".font"
 
     if not isfile(FontFile) then
-        local Success, Result = pcall(function()
-            local Response = game:HttpGet(Data.Url)
-
-            assert(
-                type(Response) == "string" and #Response > 1000,
-                "Invalid font file"
-            )
-
-            writefile(FontFile, Response)
-        end)
-
-        if not Success then
-            error("[CustomFont] Download failed (" .. Name .. "): " .. tostring(Result))
-        end
+        local Response = game:HttpGet(Data.Url)
+        assert(type(Response) == "string" and #Response > 1000, "Invalid TTF: " .. Name)
+        writefile(FontFile, Response)
     end
 
     local FontData = {
         name = Name,
-        faces = {
-            {
-                name = Name,
-                weight = Weight,
-                style = Style,
-                assetId = getcustomasset(FontFile)
-            }
-        }
+        faces = {{
+            name = Name,
+            weight = Weight or 400,
+            style = Style or "Regular",
+            assetId = getcustomasset(FontFile)
+        }}
     }
 
     writefile(FontPath, HttpService:JSONEncode(FontData))
-
     return Font.new(getcustomasset(FontPath))
 end
 
@@ -235,6 +223,7 @@ Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
     Id = "idk",
     Url = "https://raw.githubusercontent.com/sametexe001/luas/refs/heads/main/fonts/fs-tahoma-8px.ttf"
 })
+
         Library.Exit = function(Self)
             for _, Connection in Library.Connections do
                 Connection:Disconnect()
@@ -256,37 +245,31 @@ Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
             getgenv().Library = nil
         end
 
+        Library.Create = function(Self, Class, Properties)
+            local Data = {
+                Class = Class,
+                Properties = Properties,
+                Instance = Instance.new(Class)
+            }
 
-Library.Create = function(Self, Class, Properties)
-    local Data = {
-        Class = Class,
-        Properties = Properties,
-        Instance = Instance.new(Class)
-    }
+            for Index, Property in Properties do
+                if Index == "FontFace" then
+                    Data.Instance.FontFace = Property or Library.Font
+                elseif Index == "TextSize" then
+                    Data.Instance.TextSize = Property or Library.FontSize
+                elseif Index == "Name" then
+                    Data.Instance.Name = "\0"
+                elseif Class == "TextButton" and Index == "AutoButtonColor" then
+                    Data.Instance.AutoButtonColor = false
+                elseif Class == "TextButton" and Index == "Text" then
+                    Data.Instance.Text = ""
+                else
+                    Data.Instance[Index] = Property
+                end
+            end
 
-    for Index, Property in Properties do
-        if Index == "FontFace" then
-            Data.Instance.FontFace = Property or Library.Font
-
-        elseif Index == "TextSize" then
-            Data.Instance.TextSize = Property or Library.FontSize
-
-        elseif Index == "Name" then
-            Data.Instance.Name = "\0"
-
-        elseif Class == "TextButton" and Index == "AutoButtonColor" then
-            Data.Instance.AutoButtonColor = false
-
-        elseif Class == "TextButton" and Index == "Text" then
-            Data.Instance.Text = ""
-
-        else
-            Data.Instance[Index] = Property
+            return setmetatable(Data, Library)
         end
-    end
-
-    return setmetatable(Data, Library)
-end
 
         Library.Thread = function(Self, Function)
             local NewThread = coroutine.create(Function)
@@ -705,14 +688,16 @@ end
         end
 
         Library.GetConfigsList = function(Self, Element)
-            local ReturnList = { }
+            local ReturnList = {}
+            local ConfigPath = Library.Directory .. Library.Folders.Configs
+
             local Success, FileList = pcall(function()
-                return listfiles(ConfigsFolder)
+                return listfiles(ConfigPath)
             end)
 
             if not Success or type(FileList) ~= "table" then
-                warn("[Samet UI] Could not list config files: " .. tostring(FileList))
-                Element:Refresh({ })
+                warn("[Samet UI] Could not list configs: " .. tostring(FileList))
+                Element:Refresh({})
                 return false
             end
 
@@ -720,7 +705,7 @@ end
                 if type(File) == "string" and File:lower():sub(-5) == ".json" then
                     local Normalized = File:gsub("\\", "/")
                     local FileName = Normalized:match("([^/]+)%.json$")
-                    if FileName and FileName ~= "" then
+                    if FileName then
                         table.insert(ReturnList, FileName)
                     end
                 end
@@ -1411,7 +1396,7 @@ end
                         Text = "mb2",
                         AutoButtonColor = false,
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         TextXAlignment = Enum.TextXAlignment.Right,
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X
@@ -1560,17 +1545,7 @@ end
                     end
                 end
 
-                function Keybind:SetMode(Mode)
-                    if Mode and table.find({"Toggle", "Hold", "Always"}, Mode) then
-                        Keybind.Mode = Mode
-                    end
-
-                    if Keybind.Mode == "Always" then
-                        Keybind.Toggled = true
-                    elseif Keybind.Mode == "Hold" then
-                        Keybind.Toggled = false
-                    end
-
+                function Keybind:SetMode()
                     Flags[Keybind.Flag] = {
                         Mode = Keybind.Mode,
                         Key = Keybind.Key,
@@ -1591,7 +1566,13 @@ end
                     Items = { "Toggle", "Hold", "Always" },
                     Default = "Toggle",
                     Callback = function(Value)
-                        Keybind:SetMode(Value)
+                        Keybind.Mode = Value
+
+                        Keybind:SetMode()
+
+                        if Value == "Always" then
+                            Keybind:Press(true)
+                        end
                     end
                 })
 
@@ -1619,11 +1600,9 @@ end
 
                 function Keybind:Press(Bool)
                     if Keybind.Mode == "Toggle" then
-                        if Bool == nil then
-                            Keybind.Toggled = not Keybind.Toggled
-                        end
+                        Keybind.Toggled = not Keybind.Toggled
                     elseif Keybind.Mode == "Hold" then
-                        Keybind.Toggled = Bool == true
+                        Keybind.Toggled = Bool
                     elseif Keybind.Mode == "Always" then
                         Keybind.Toggled = true
                     end
@@ -1690,7 +1669,12 @@ end
 
                         Update()
                     elseif table.find({"Toggle", "Hold", "Always"}, Key) then
+                        Keybind.Mode = Key
                         Keybind:SetMode(Key)
+
+                        if Data.Callback then
+                            Library:SafeCall(Data.Callback, Keybind.Toggled)
+                        end
                     end
 
                     Keybind.Picking = false
@@ -1736,11 +1720,15 @@ end
                                 Keybind:Press()
                             elseif Keybind.Mode == "Hold" then
                                 Keybind:Press(true)
+                            elseif Keybind.Mode == "Always" then
+                                Keybind:Press(true)
                             end
                         elseif tostring(Input.UserInputType) == Keybind.Key then
                             if Keybind.Mode == "Toggle" then
                                 Keybind:Press()
                             elseif Keybind.Mode == "Hold" then
+                                Keybind:Press(true)
+                            elseif Keybind.Mode == "Always" then
                                 Keybind:Press(true)
                             end
                         end
@@ -1759,10 +1747,14 @@ end
                     if tostring(Input.KeyCode) == Keybind.Key then
                         if Keybind.Mode == "Hold" then
                             Keybind:Press(false)
+                        elseif Keybind.Mode == "Always" then
+                            Keybind:Press(true)
                         end
                     elseif tostring(Input.UserInputType) == Keybind.Key then
                         if Keybind.Mode == "Hold" then
                             Keybind:Press(false)
+                        elseif Keybind.Mode == "Always" then
+                            Keybind:Press(true)
                         end
                     end
                 end)
@@ -1912,7 +1904,7 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Title"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
@@ -2113,7 +2105,7 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Title"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
@@ -2413,7 +2405,7 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Title"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
@@ -2666,7 +2658,7 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Title"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
@@ -2752,7 +2744,7 @@ end
                         TextColor3 = Library.Theme["Text"],
                         Text = "targeting",
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X
                     }):AddToTheme({TextColor3 = 'Text'})
@@ -2770,7 +2762,7 @@ end
                         TextColor3 = Library.Theme["Text"],
                         Text = "username",
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X
                     }):AddToTheme({TextColor3 = 'Text'})
@@ -2812,7 +2804,7 @@ end
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = "100/100",
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X
                     }):AddToTheme({TextColor3 = 'Inactive Text'})
@@ -2830,7 +2822,7 @@ end
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = "664ft",
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.X
                     }):AddToTheme({TextColor3 = 'Inactive Text'})
@@ -3012,7 +3004,7 @@ end
                         TextColor3 = Library.Theme["Text"],
                         Text = Params.Name,
                         AnchorPoint = Vector2.new(0, 0.5),
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 0, 0.5, 0),
                         BorderSizePixel = 0,
@@ -3276,7 +3268,7 @@ end
                     Items["ActualTitle"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Title"].Instance,
                         RichText = true,
                         TextColor3 = Library.Theme["Text"],
@@ -3376,7 +3368,7 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Inactive"].Instance,
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = Page.Name,
@@ -3640,11 +3632,11 @@ end
                     Items["Text"] = Library:Create("TextLabel", {
                         Name = "\0",
                         FontFace = Library.BoldFont,
-                        TextSize = Library.FontSize,
+                        TextSize = Library.FontSize + 2,
                         Parent = Items["Section"].Instance,
                         TextColor3 = Library.Theme["Text"],
                         Text = Section.Name,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 15),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 5, 0, 6),
                         BorderSizePixel = 0,
@@ -3801,7 +3793,7 @@ end
                         NewItems["Text"] = Library:Create("TextLabel", {
                             Name = "\0",
                             FontFace = Library.BoldFont,
-                            TextSize = Library.FontSize,
+                            TextSize = Library.FontSize + 2,
                             Parent = NewItems["Inactive"].Instance,
                             TextColor3 = Library.Theme["Inactive Text"],
                             Text = Name,
@@ -3998,7 +3990,7 @@ end
                         Text = "",
                         AutoButtonColor = false,
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(1, 0, 0, 14),
+                        Size = UDim2.new(1, 0, 0, 12),
                         BorderSizePixel = 0
                     })
 
@@ -4045,7 +4037,7 @@ end
                         Parent = Items["Toggle"].Instance,
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = Toggle.Name,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 18, 0, -1),
                         BorderSizePixel = 0,
@@ -4315,7 +4307,7 @@ end
                         TextColor3 = Library.Theme["Text"],
                         Text = Button.Name,
                         AnchorPoint = Vector2.new(0.5, 0.5),
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0.5, 0, 0.5, -1),
                         BorderSizePixel = 0,
@@ -4448,7 +4440,7 @@ end
                         TextColor3 = Library.Theme["Text"],
                         Text = "1871ft",
                         AnchorPoint = Vector2.new(1, 0.5),
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(1, 10, 0.5, -1),
                         BorderSizePixel = 0,
@@ -4467,7 +4459,7 @@ end
                         Parent = Items["Slider"].Instance,
                         TextColor3 = Library.Theme["Text"],
                         Text = Slider.Name,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 1, 0, 0),
                         BorderSizePixel = 0,
@@ -4567,7 +4559,6 @@ end
                     Default = Params.Default or Params.default or "",
                     Callback = Params.Callback or Params.callback or function() end,
                     Multi = Params.Multi or Params.multi or false,
-                    MaxSize = Params.MaxSize or Params.maxsize or 180,
 
                     Window = Self.Window,
                     Page = Self.Page,
@@ -4603,7 +4594,7 @@ end
                         Parent = Items["Dropdown"].Instance,
                         TextColor3 = Library.Theme["Text"],
                         Text = Dropdown.Name,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 1, 0, 0),
                         BorderSizePixel = 0,
@@ -4655,7 +4646,7 @@ end
                         TextColor3 = Library.Theme["Inactive Text"],
                         Text = "...",
                         AnchorPoint = Vector2.new(0, 0.5),
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 6, 0.5, 0),
                         BorderSizePixel = 0,
@@ -4782,11 +4773,9 @@ end
                         Text = Value,
                         AutoButtonColor = false,
                         BackgroundTransparency = 1,
-                        -- Extra vertical room for Monaco/custom font metrics.
-                        Size = UDim2.new(1, 0, 0, 20),
+                        Size = UDim2.new(1, 0, 0, 18),
                         TextYAlignment = Enum.TextYAlignment.Center,
                         TextXAlignment = Enum.TextXAlignment.Left,
-                        TextWrapped = false,
                         BorderSizePixel = 0,
                         AutomaticSize = Enum.AutomaticSize.None
                     }):AddToTheme({TextColor3 = 'Inactive Text'})
@@ -4885,26 +4874,12 @@ end
                 end
 
                 function Dropdown:Refresh(List)
-                    -- Destroy old option buttons and reset stale selection state.
-                    for _, OptionData in Dropdown.Options do
-                        if OptionData.Button and OptionData.Button.Instance then
-                            OptionData.Button.Instance:Destroy()
-                        end
+                    for Index, Value in Dropdown.Options do
+                        Dropdown:Remove(Value.Name)
                     end
 
-                    Dropdown.Options = { }
-                    Dropdown.Value = Dropdown.Multi and { } or nil
-                    Flags[Dropdown.Flag] = Dropdown.Value
-                    Items["Value"].Instance.Text = "..."
-
-                    for _, Value in List do
-                        Dropdown:Add(tostring(Value))
-                    end
-
-                    -- Re-apply a default only if it exists in the refreshed list.
-                    if not Dropdown.Multi and Dropdown.Default ~= ""
-                        and Dropdown.Options[Dropdown.Default] then
-                        Dropdown:Set(Dropdown.Default)
+                    for Index, Value in List do
+                        Dropdown:Add(Value)
                     end
                 end
 
@@ -5032,7 +5007,7 @@ end
                         Name = "\0",
                         Parent = Parent.Instance,
                         BackgroundTransparency = 1,
-                        Size = UDim2.new(1, 0, 0, 14),
+                        Size = UDim2.new(1, 0, 0, 12),
                         BorderSizePixel = 0
                     })
 
@@ -5043,7 +5018,7 @@ end
                         Parent = Items["Label"].Instance,
                         TextColor3 = Library.Theme["Text"],
                         Text = Label.Name,
-                        Size = UDim2.new(0, 0, 0, 14),
+                        Size = UDim2.new(0, 0, 0, 12),
                         BackgroundTransparency = 1,
                         Position = UDim2.new(0, 1, 0, 0),
                         BorderSizePixel = 0,
@@ -5224,7 +5199,7 @@ end
                         AnchorPoint = Vector2.new(0, 0.5),
                         PlaceholderColor3 = Library.Theme["Inactive Text"],
                         PlaceholderText = Textbox.Placeholder,
-                        Size = UDim2.new(1, -12, 0, 14),
+                        Size = UDim2.new(1, -12, 0, 12),
                         TextColor3 = Library.Theme["Text"],
                         Text = "",
                         BackgroundTransparency = 1,
@@ -5442,7 +5417,7 @@ end
                 end
             end
         end
-print("hello dr")
+print("fixxx")
     end
 end 
 
