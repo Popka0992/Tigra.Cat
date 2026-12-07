@@ -234,31 +234,37 @@ do --// UI Source
             getgenv().Library = nil
         end
 
-        Library.Create = function(Self, Class, Properties)
-            local Data = {
-                Class = Class,
-                Properties = Properties,
-                Instance = Instance.new(Class)
-            }
 
-            for Index, Property in Properties do
-                if Property == "FontFace" then
-                    Data.Instance[Property] = Library.Font
-                elseif Property == "TextSize" then
-                    Data.Instance[Property] = Library.FontSize
-                elseif Property == "Name" then
-                    Data.Instance[Property] = "\0"
-                elseif Class == "TextButton" and Property == "AutoButtonColor" then
-                    Data.Instance[Property] = false
-                elseif Class == "TextButton" and Property == "Text" then
-                    Data.Instance[Property] = ""
-                else
-                    Data.Instance[Index] = Property
-                end
-            end
+Library.Create = function(Self, Class, Properties)
+    local Data = {
+        Class = Class,
+        Properties = Properties,
+        Instance = Instance.new(Class)
+    }
 
-            return setmetatable(Data, Library)
+    for Index, Property in Properties do
+        if Index == "FontFace" then
+            Data.Instance.FontFace = Property or Library.Font
+
+        elseif Index == "TextSize" then
+            Data.Instance.TextSize = Property or Library.FontSize
+
+        elseif Index == "Name" then
+            Data.Instance.Name = "\0"
+
+        elseif Class == "TextButton" and Index == "AutoButtonColor" then
+            Data.Instance.AutoButtonColor = false
+
+        elseif Class == "TextButton" and Index == "Text" then
+            Data.Instance.Text = ""
+
+        else
+            Data.Instance[Index] = Property
         end
+    end
+
+    return setmetatable(Data, Library)
+end
 
         Library.Thread = function(Self, Function)
             local NewThread = coroutine.create(Function)
