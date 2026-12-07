@@ -207,7 +207,7 @@ do --// UI Source
                 Url = "https://github.com/i77lhm/storage/blob/main/fonts/Tahoma-Modern.ttf"
             })
 
-            Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 400, "Regular", {
+            Library.BoldFont = CustomFont:New("Tahoma", 400, "Regular", {
                 Id = "Tahoma",
                 Url = "https://github.com/i77lhm/storage/blob/main/fonts/Tahoma-Modern.ttf"
             })
