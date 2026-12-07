@@ -202,14 +202,14 @@ do --// UI Source
                 return Font.new(getcustomasset(FontPath))
             end
 
-            Library.Font = CustomFont:New("WindowsXPTAHOMA", 400, "Regular", {
-                Id = "XYZKonpyutaALT",
-                Url = "https://github.com/Popka0992/sourse/blob/main/XYZKonpyutaALTFixed-Regular.ttf"
+            Library.Font = CustomFont:New("Monaco", 400, "Regular", {
+                Id = "Monaco",
+                Url = "https://github.com/sametexe001/luas/blob/refs/heads/main/fonts/Monaco.ttf"
             })
 
-            Library.BoldFont = CustomFont:New("Tahoma8PTBOLD", 400, "Regular", {
-                Id = "XYZKonpyutaALTFixed",
-                Url = "https://github.com/Popka0992/sourse/blob/main/XYZKonpyutaALTFixed-Regular.ttf"
+            Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
+                Id = "idk",
+                Url = "https://github.com/sametexe001/luas/blob/refs/heads/main/fonts/fs-tahoma-8px.ttf"
             })
         end
 
