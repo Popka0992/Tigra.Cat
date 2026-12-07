@@ -5426,7 +5426,7 @@ end
                 end
             end
         end
-print("hello digger")
+print("hello dir")
     end
 end 
 
