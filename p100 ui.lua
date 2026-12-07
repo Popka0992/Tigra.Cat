@@ -5401,7 +5401,7 @@ do --// UI Source
                 end
             end
         end
-print("hello")
+print("аааа")
     end
 end 
 
