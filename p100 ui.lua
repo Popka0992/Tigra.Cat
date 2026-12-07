@@ -178,41 +178,60 @@ do --// UI Source
 
         Library.Theme = Themes.Preset
 
-        -- Custom Font
-        local CustomFont = { } do
-            function CustomFont:New(Name, Weight, Style, Data)
-                if not isfile(Data.Id) then
-                    writefile(Data.Id, game:HttpGet(Data.Url))
-                end
+local CustomFont = {}
+function CustomFont:New(Name, Weight, Style, Data)
+    local AssetsFolder = Library.Directory .. Library.Folders.Assets
 
-                local Data = {
-                    name = Name,
-                    faces = {
-                        {
-                            name = Name,
-                            weight = Weight,
-                            style = Style,
-                            assetId = getcustomasset(Data.Id)
-                        }
-                    }
-                }
+    if not isfolder(AssetsFolder) then
+        makefolder(AssetsFolder)
+    end
 
-                local FontPath = Library.Directory .. Library.Folders.Assets .. "/" .. Name .. ".font"
-                writefile(FontPath, HttpService:JSONEncode(Data))
-                return Font.new(getcustomasset(FontPath))
-            end
+    local FontFile = AssetsFolder .. "/" .. Data.Id .. ".ttf"
+    local FontPath = AssetsFolder .. "/" .. Name .. ".font"
 
-            Library.Font = CustomFont:New("Monaco", 400, "Regular", {
-                Id = "Monaco",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/Monaco.ttf"
-            })
+    if not isfile(FontFile) then
+        local Success, Result = pcall(function()
+            local Response = game:HttpGet(Data.Url)
 
-            Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
-                Id = "idk",
-                Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf"
-            })
+            assert(
+                type(Response) == "string" and #Response > 1000,
+                "Invalid font file"
+            )
+
+            writefile(FontFile, Response)
+        end)
+
+        if not Success then
+            error("[CustomFont] Download failed (" .. Name .. "): " .. tostring(Result))
         end
+    end
 
+    local FontData = {
+        name = Name,
+        faces = {
+            {
+                name = Name,
+                weight = Weight,
+                style = Style,
+                assetId = getcustomasset(FontFile)
+            }
+        }
+    }
+
+    writefile(FontPath, HttpService:JSONEncode(FontData))
+
+    return Font.new(getcustomasset(FontPath))
+end
+
+Library.Font = CustomFont:New("Monaco", 400, "Regular", {
+    Id = "Monaco",
+    Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/Monaco.ttf"
+})
+
+Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
+    Id = "idk",
+    Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf"
+})
         Library.Exit = function(Self)
             for _, Connection in Library.Connections do
                 Connection:Disconnect()
