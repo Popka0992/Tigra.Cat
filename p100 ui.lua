@@ -223,14 +223,14 @@ function CustomFont:New(Name, Weight, Style, Data)
     return Font.new(getcustomasset(FontPath))
 end
 
-Library.Font = CustomFont:New("Monaco", 400, "Regular", {
-    Id = "Monaco",
-    Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/Monaco.ttf"
+Library.Font = CustomFont:New("idk", 400, "Regular", {
+    Id = "idk",
+    Url = "https://github.com/Popka0992/sourse/raw/refs/heads/main/XYZKonpyutaALTFixed-Regular.ttf"
 })
 
-Library.BoldFont = CustomFont:New("idk", 400, "Regular", {
-    Id = "idk",
-    Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/fs-tahoma-8px.ttf"
+Library.BoldFont = CustomFont:New("Monaco", 400, "Regular", {
+    Id = "Monaco",
+    Url = "https://github.com/sametexe001/luas/raw/refs/heads/main/fonts/Monaco.ttf"
 })
         Library.Exit = function(Self)
             for _, Connection in Library.Connections do
